@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import us.bringardner.parley.iam.StoredCredential;
+import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.UserRegistryUnavailableException;
 
@@ -49,7 +49,10 @@ public interface Domain {
 	/** @return this domain's status */
 	Status getStatus();
 
-	/** @return the names of the authentication mechanisms this domain allows (decision 15), in lower case */
+	/**
+	 * @return the names of the authentication mechanisms this domain allows (decision 15), in
+	 *         lower case; data for a protocol to advertise and for an administrator to see
+	 */
 	Set<String> getAuthenticationMechanisms();
 
 	/**
@@ -88,29 +91,22 @@ public interface Domain {
 	List<DomainEntity> findByAttribute(String name, String value) throws UserRegistryUnavailableException;
 
 	/**
-	 * @param type the kind of stored credential
-	 * @param lookupKey the indexed key: a public key or certificate fingerprint, or a token hash
-	 * @return the active user that holds it, or empty; for a login where the client names no user
-	 * @throws UserRegistryUnavailableException when the store can't be reached
+	 * @param kind the kind of credential the protocol will offer
+	 * @param stored for a proof, the kind of stored secret it needs; otherwise null
+	 * @return true when this domain can check that kind of credential, so a protocol knows what
+	 *         to advertise (as today's UserRegistry.supports does)
 	 */
-	Optional<User> findUserByCredential(StoredCredentialType type, String lookupKey)
-			throws UserRegistryUnavailableException;
+	boolean supports(Class<? extends Credential> kind, StoredCredentialType stored);
 
 	/**
-	 * What an {@link AuthenticationMechanism} reads to check a proof. The values are what the
-	 * registry stores and never a recoverable password (decision 19).
+	 * Checks a credential the protocol built, in the protocol's own flow: for a proof the domain
+	 * finds the user's stored secret and hands it to the credential's check; for a password it
+	 * checks the stored hash; for a token or certificate it finds the user the credential names.
+	 * Only an active user in an active domain can log in. Stored secrets are passed to the check
+	 * and are never returned to the caller (decision 19).
 	 *
-	 * @param user the user
-	 * @param type the kind of stored credential
-	 * @return the user's credentials of that kind; empty when there are none
-	 * @throws UserRegistryUnavailableException when the store can't be reached
+	 * @param credential what the client offered
+	 * @return how the login ended; never null and never an exception
 	 */
-	List<StoredCredential> getCredentials(User user, StoredCredentialType type)
-			throws UserRegistryUnavailableException;
-
-	/**
-	 * @param mechanism the name the client chose; compared without regard to case
-	 * @return a new exchange, or empty when this domain does not allow the mechanism
-	 */
-	Optional<AuthenticationExchange> startAuthentication(String mechanism);
+	LoginResult authenticate(Credential credential);
 }

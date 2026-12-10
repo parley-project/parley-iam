@@ -24,7 +24,8 @@
  */
 package us.bringardner.parley.iam.domain;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -33,12 +34,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
+import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.StoredCredential;
 import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.UserRegistryUnavailableException;
+import us.bringardner.parley.iam.credential.PasswordCredential;
+import us.bringardner.parley.iam.credential.ProofCredential;
 
 /**
  * A small in-memory registry that exists to try the iam2 interfaces: one active domain list,
@@ -92,7 +95,7 @@ class MemoryDomainRegistry implements DomainRegistry {
 		final Status status;
 		final Map<String, MemEntity> entities = new LinkedHashMap<>();
 		final Map<String, List<StoredCredential>> credentials = new LinkedHashMap<>();
-		final Map<String, AuthenticationMechanism> mechanisms = new TreeMap<>();
+		final Set<String> mechanisms = new TreeSet<>();
 		private int nextId = 1;
 
 		MemDomain(MemoryDomainRegistry registry, String name, Status status) {
@@ -118,8 +121,8 @@ class MemoryDomainRegistry implements DomainRegistry {
 			g.members.add(u);
 		}
 
-		void addMechanism(AuthenticationMechanism m) {
-			mechanisms.put(m.getName(), m);
+		void addMechanism(String mechanism) {
+			mechanisms.add(mechanism);
 		}
 
 		void addCredential(MemUser u, String value) {
@@ -143,7 +146,7 @@ class MemoryDomainRegistry implements DomainRegistry {
 
 		@Override
 		public Set<String> getAuthenticationMechanisms() {
-			return new TreeSet<>(mechanisms.keySet());
+			return new TreeSet<>(mechanisms);
 		}
 
 		@Override
@@ -197,25 +200,52 @@ class MemoryDomainRegistry implements DomainRegistry {
 		}
 
 		@Override
-		public Optional<User> findUserByCredential(StoredCredentialType type, String lookupKey)
-				throws UserRegistryUnavailableException {
-			registry.check();
-			for (MemEntity e : entities.values()) {
-				if (e instanceof User && e.getStatus().isActive()) {
-					for (StoredCredential c : credentials.getOrDefault(e.getId(), new ArrayList<>())) {
-						if (c.getType().equals(type) && c.getValue().equals(lookupKey)) {
-							return Optional.of((User) e);
-						}
-					}
-				}
-			}
-			return Optional.empty();
+		public boolean supports(Class<? extends Credential> kind, StoredCredentialType stored) {
+			return kind == PasswordCredential.class || (kind == ProofCredential.class && TEST_SECRET.equals(stored));
 		}
 
 		@Override
-		public List<StoredCredential> getCredentials(User user, StoredCredentialType type)
-				throws UserRegistryUnavailableException {
-			registry.check();
+		public LoginResult authenticate(Credential credential) {
+			try {
+				registry.check();
+				if (credential.getUser() == null) {
+					return LoginResult.unsupported("this test domain needs a user name");
+				}
+				Optional<User> user = findUser(credential.getUser());
+				if (!user.isPresent()) {
+					return LoginResult.refused("unknown user");
+				}
+				if (credential instanceof PasswordCredential) {
+					char[] password = ((PasswordCredential) credential).getPassword();
+					try {
+						for (StoredCredential c : stored(user.get(), TEST_SECRET)) {
+							if (c.getValue().equals(new String(password))) {
+								return LoginResult.authenticated(user.get(), "password");
+							}
+						}
+					} finally {
+						Arrays.fill(password, '\0');
+					}
+					return LoginResult.refused("wrong password");
+				}
+				if (credential instanceof ProofCredential) {
+					ProofCredential proof = (ProofCredential) credential;
+					for (StoredCredential c : stored(user.get(), proof.getStoredType())) {
+						if (proof.getVerifier().verify(c)) {
+							return LoginResult.authenticated(user.get(), "proof");
+						}
+					}
+					return LoginResult.refused("the proof was not accepted");
+				}
+				return LoginResult.unsupported("not a credential this test domain checks");
+			} catch (UserRegistryUnavailableException e) {
+				return LoginResult.unavailable(e.getMessage());
+			} catch (IOException e) {
+				return LoginResult.refused("the exchange with the client failed: " + e.getMessage());
+			}
+		}
+
+		private List<StoredCredential> stored(User user, StoredCredentialType type) {
 			List<StoredCredential> ret = new ArrayList<>();
 			for (StoredCredential c : credentials.getOrDefault(user.getId(), new ArrayList<>())) {
 				if (c.getType().equals(type)) {
@@ -223,12 +253,6 @@ class MemoryDomainRegistry implements DomainRegistry {
 				}
 			}
 			return ret;
-		}
-
-		@Override
-		public Optional<AuthenticationExchange> startAuthentication(String mechanism) {
-			AuthenticationMechanism m = mechanisms.get(mechanism.toLowerCase(Locale.ROOT));
-			return m == null ? Optional.empty() : Optional.of(m.start(this));
 		}
 	}
 
@@ -316,95 +340,6 @@ class MemoryDomainRegistry implements DomainRegistry {
 		public Set<User> getMembers() throws UserRegistryUnavailableException {
 			domain.registry.check();
 			return new LinkedHashSet<>(members);
-		}
-	}
-
-	/** One message "name NUL secret"; finishes on the first step. */
-	static class OneStepMechanism implements AuthenticationMechanism {
-		@Override
-		public String getName() {
-			return "onestep";
-		}
-
-		@Override
-		public AuthenticationExchange start(Domain domain) {
-			return new BaseExchange(getName()) {
-				@Override
-				AuthenticationStep run(byte[] message) throws UserRegistryUnavailableException {
-					String[] parts = new String(message, StandardCharsets.UTF_8).split("\0", 2);
-					return parts.length == 2 ? check(domain, parts[0], parts[1], getName()) : AuthenticationStep.refused("malformed");
-				}
-			};
-		}
-	}
-
-	/** First message the name, the server asks for the secret, second message the secret. */
-	static class TwoStepMechanism implements AuthenticationMechanism {
-		@Override
-		public String getName() {
-			return "twostep";
-		}
-
-		@Override
-		public AuthenticationExchange start(Domain domain) {
-			return new BaseExchange(getName()) {
-				private String userName;
-
-				@Override
-				AuthenticationStep run(byte[] message) throws UserRegistryUnavailableException {
-					String text = new String(message, StandardCharsets.UTF_8);
-					if (userName == null) {
-						userName = text;
-						return AuthenticationStep.continueWith("secret?".getBytes(StandardCharsets.UTF_8));
-					}
-					return check(domain, userName, text, getName());
-				}
-			};
-		}
-	}
-
-	abstract static class BaseExchange implements AuthenticationExchange {
-		private final String mechanism;
-		private boolean finished;
-
-		BaseExchange(String mechanism) {
-			this.mechanism = mechanism;
-		}
-
-		@Override
-		public String getMechanism() {
-			return mechanism;
-		}
-
-		abstract AuthenticationStep run(byte[] message) throws UserRegistryUnavailableException;
-
-		@Override
-		public AuthenticationStep step(byte[] clientMessage) {
-			if (finished) {
-				throw new IllegalStateException("the exchange is finished");
-			}
-			AuthenticationStep ret;
-			try {
-				ret = run(clientMessage);
-			} catch (UserRegistryUnavailableException e) {
-				ret = AuthenticationStep.unavailable(e.getMessage());
-			}
-			finished = ret.isFinished();
-			return ret;
-		}
-
-		AuthenticationStep check(Domain domain, String userName, String secret, String method)
-				throws UserRegistryUnavailableException {
-			Optional<User> user = domain.findUser(userName);
-			if (!user.isPresent()) {
-				return AuthenticationStep.refused("unknown user");
-			}
-			for (StoredCredential c : domain.getCredentials(user.get(), TEST_SECRET)) {
-				if (c.getValue().equals(secret)) {
-					return AuthenticationStep.authenticated(user.get(), method);
-				}
-			}
-			return AuthenticationStep.refused("wrong secret");
 		}
 	}
 }

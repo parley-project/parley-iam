@@ -27,17 +27,23 @@ package us.bringardner.parley.iam.domain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import us.bringardner.parley.iam.Requester;
+import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.UserRegistryUnavailableException;
-import us.bringardner.parley.iam.domain.AuthenticationStep.Outcome;
+import us.bringardner.parley.iam.credential.CertificateCredential;
+import us.bringardner.parley.iam.credential.PasswordCredential;
+import us.bringardner.parley.iam.credential.ProofCredential;
+import us.bringardner.parley.iam.domain.LoginResult.Outcome;
 import us.bringardner.parley.iam.domain.MemoryDomainRegistry.MemDomain;
 import us.bringardner.parley.iam.domain.MemoryDomainRegistry.MemGroup;
 import us.bringardner.parley.iam.domain.MemoryDomainRegistry.MemUser;
@@ -54,16 +60,18 @@ class DomainApiTest {
 	void setUp() {
 		registry = new MemoryDomainRegistry();
 		domain = registry.addDomain("example.com", MemoryDomainRegistry.ACTIVE);
-		domain.addMechanism(new MemoryDomainRegistry.OneStepMechanism());
-		domain.addMechanism(new MemoryDomainRegistry.TwoStepMechanism());
+		domain.addMechanism("plain");
+		domain.addMechanism("scram-sha-256");
 		alice = domain.addUser("Alice", MemoryDomainRegistry.ACTIVE);
 		staff = domain.addGroup("staff");
 		domain.join(alice, staff);
 		domain.addCredential(alice, "s3cret");
 	}
 
-	private static byte[] bytes(String s) {
-		return s.getBytes(StandardCharsets.UTF_8);
+	private static final Requester REQUESTER = Requester.withoutAddress("test");
+
+	private static PasswordCredential password(String user, String secret) {
+		return new PasswordCredential(user, secret.toCharArray(), REQUESTER);
 	}
 
 	@Test
@@ -139,64 +147,66 @@ class DomainApiTest {
 	}
 
 	@Test
-	void aOneStepMechanismFinishesOnTheFirstCall() {
-		AuthenticationExchange ex = domain.startAuthentication("ONESTEP").get();
-		AuthenticationStep step = ex.step(bytes("alice\0s3cret"));
-		assertEquals(Outcome.AUTHENTICATED, step.getOutcome());
-		assertTrue(step.isFinished());
-		assertEquals(alice, step.getUser());
-		assertEquals("onestep", step.getMethod());
+	void aGoodPasswordAuthenticatesTheUser() {
+		LoginResult result = domain.authenticate(password("ALICE", "s3cret"));
+		assertEquals(Outcome.AUTHENTICATED, result.getOutcome());
+		assertTrue(result.isAuthenticated());
+		assertEquals(alice, result.getUser());
+		assertEquals("password", result.getMethod());
 	}
 
 	@Test
-	void aWrongSecretAndAnUnknownUserAreRefused() {
-		assertEquals(Outcome.REFUSED, domain.startAuthentication("onestep").get().step(bytes("alice\0nope")).getOutcome());
-		assertEquals(Outcome.REFUSED, domain.startAuthentication("onestep").get().step(bytes("zed\0s3cret")).getOutcome());
+	void aWrongPasswordAndAnUnknownUserAreRefused() {
+		assertEquals(Outcome.REFUSED, domain.authenticate(password("alice", "nope")).getOutcome());
+		assertEquals(Outcome.REFUSED, domain.authenticate(password("zed", "s3cret")).getOutcome());
+		assertNull(domain.authenticate(password("alice", "nope")).getUser());
 	}
 
 	@Test
-	void aTwoStepMechanismAsksForMoreFirst() {
-		AuthenticationExchange ex = domain.startAuthentication("twostep").get();
-		AuthenticationStep first = ex.step(bytes("alice"));
-		assertEquals(Outcome.CONTINUE, first.getOutcome());
-		assertFalse(first.isFinished());
-		assertEquals("secret?", new String(first.getServerMessage(), StandardCharsets.UTF_8));
-		AuthenticationStep second = ex.step(bytes("s3cret"));
-		assertEquals(Outcome.AUTHENTICATED, second.getOutcome());
-		assertEquals(alice, second.getUser());
+	void anInactiveUserCannotLogIn() {
+		MemUser bob = domain.addUser("bob", MemoryDomainRegistry.INACTIVE);
+		domain.addCredential(bob, "pw");
+		assertEquals(Outcome.REFUSED, domain.authenticate(password("bob", "pw")).getOutcome());
 	}
 
 	@Test
-	void aMechanismTheDomainDoesNotAllowGivesNoExchange() {
-		assertFalse(domain.startAuthentication("cram-md5").isPresent());
-		assertEquals("[onestep, twostep]", domain.getAuthenticationMechanisms().toString());
+	void theProtocolRunsItsOwnExchangeAndTheDomainHandsItTheStoredSecret() {
+		ProofCredential good = new ProofCredential("alice", MemoryDomainRegistry.TEST_SECRET,
+				stored -> "s3cret".equals(stored.getValue()), REQUESTER);
+		LoginResult result = domain.authenticate(good);
+		assertEquals(Outcome.AUTHENTICATED, result.getOutcome());
+		assertEquals(alice, result.getUser());
+		ProofCredential bad = new ProofCredential("alice", MemoryDomainRegistry.TEST_SECRET,
+				stored -> false, REQUESTER);
+		assertEquals(Outcome.REFUSED, domain.authenticate(bad).getOutcome());
 	}
 
 	@Test
-	void aFinishedExchangeCannotBeUsedAgain() {
-		AuthenticationExchange ex = domain.startAuthentication("onestep").get();
-		ex.step(bytes("alice\0s3cret"));
-		assertThrows(IllegalStateException.class, () -> ex.step(bytes("alice\0s3cret")));
+	void aProofCheckThatFailsToTalkToTheClientRefusesTheLogin() {
+		ProofCredential broken = new ProofCredential("alice", MemoryDomainRegistry.TEST_SECRET, stored -> {
+			throw new IOException("client went away");
+		}, REQUESTER);
+		assertEquals(Outcome.REFUSED, domain.authenticate(broken).getOutcome());
+	}
+
+	@Test
+	void aKindOfCredentialTheDomainDoesNotCheckIsUnsupported() {
+		assertTrue(domain.supports(PasswordCredential.class, null));
+		assertTrue(domain.supports(ProofCredential.class, MemoryDomainRegistry.TEST_SECRET));
+		assertFalse(domain.supports(ProofCredential.class, new StoredCredentialType("tsig-secret")));
+		assertFalse(domain.supports(CertificateCredential.class, null));
 	}
 
 	@Test
 	void anUnreachableStoreIsUnavailableNotRefused() {
-		AuthenticationExchange ex = domain.startAuthentication("onestep").get();
 		registry.down = true;
-		AuthenticationStep step = ex.step(bytes("alice\0s3cret"));
-		assertEquals(Outcome.UNAVAILABLE, step.getOutcome());
+		assertEquals(Outcome.UNAVAILABLE, domain.authenticate(password("alice", "s3cret")).getOutcome());
 		assertThrows(UserRegistryUnavailableException.class, () -> registry.getDomains());
 		assertThrows(UserRegistryUnavailableException.class, () -> domain.findUser("alice"));
 	}
 
 	@Test
-	void aStepKeepsItsOwnCopyOfTheServerMessage() {
-		byte[] message = bytes("abc");
-		AuthenticationStep step = AuthenticationStep.continueWith(message);
-		message[0] = 'x';
-		assertEquals("abc", new String(step.getServerMessage(), StandardCharsets.UTF_8));
-		step.getServerMessage()[0] = 'y';
-		assertEquals("abc", new String(step.getServerMessage(), StandardCharsets.UTF_8));
-		assertEquals(0, AuthenticationStep.refused("no").getServerMessage().length);
+	void theDomainListsItsMechanismsAsData() {
+		assertEquals("[plain, scram-sha-256]", domain.getAuthenticationMechanisms().toString());
 	}
 }
