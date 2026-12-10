@@ -25,6 +25,7 @@
 package us.bringardner.parley.iam.registry;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -34,6 +35,7 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.PrincipalChanges;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredential;
@@ -46,10 +48,9 @@ import us.bringardner.parley.iam.UserRegistryUnavailableException;
  * overrides only what differs: a registry whose permission checks are down, one that logs or
  * caches, a read-only view.
  * <p>
- * It is only a {@code UserRegistry}: even when the registry it wraps is also a
- * {@link us.bringardner.parley.iam.PrincipalManager PrincipalManager} or
- * {@link us.bringardner.parley.iam.PermissionManager PermissionManager}, this one isn't, so an
- * application that checks with {@code instanceof} sees only the reading part.
+ * The changes are passed on too ({@link #canModify} and {@link #apply}), so the wrapped registry
+ * decides who may change it. For a view that can't be changed, a wrapper overrides those two to
+ * answer false.
  * <p>
  * {@link #close()} closes the wrapped registry.
  *
@@ -128,6 +129,43 @@ public class ForwardingUserRegistry implements UserRegistry {
     public AuthorizationResult checkPermission(Requester requester, ParleyPermission needed,
             ProtectedResource resource) {
         return delegate.checkPermission(requester, needed, resource);
+    }
+
+    @Override
+    public Set<ParleyPrincipal> findDirectGroups(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        return delegate.findDirectGroups(principal);
+    }
+
+    @Override
+    public boolean isEnabled(ParleyPrincipal user) throws UserRegistryUnavailableException {
+        return delegate.isEnabled(user);
+    }
+
+    @Override
+    public List<ParleyPrincipal> findPrincipals(String prefix, Kind kind, int limit)
+            throws UserRegistryUnavailableException {
+        return delegate.findPrincipals(prefix, kind, limit);
+    }
+
+    @Override
+    public boolean supportsGrant(boolean toGroup, boolean onResource) {
+        return delegate.supportsGrant(toGroup, onResource);
+    }
+
+    @Override
+    public Set<ParleyPermission> findGrants(ParleyPrincipal holder) throws UserRegistryUnavailableException {
+        return delegate.findGrants(holder);
+    }
+
+    @Override
+    public boolean canModify(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        return delegate.canModify(principal);
+    }
+
+    @Override
+    public boolean apply(ParleyPrincipal principal, PrincipalChanges changes)
+            throws UserRegistryUnavailableException {
+        return delegate.apply(principal, changes);
     }
 
     @Override

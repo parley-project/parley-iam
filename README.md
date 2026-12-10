@@ -16,7 +16,7 @@ vocabulary are in sub-packages, one per subject. The main package uses none of i
 
 | Package | Holds |
 |---|---|
-| `us.bringardner.parley.iam` | `UserRegistry`, `PrincipalManager`, `PermissionManager`, `PrincipalChanges`, `ParleyPrincipal`, `ParleyPermission`, `Credential`, `StoredCredential`, `StoredCredentialType`, `ProofVerifier`, `Requester`, `AuthenticationResult`, `AuthorizationResult`, `ProtectedResource`, `Entity`, `EntityId`, `UserRegistryUnavailableException` |
+| `us.bringardner.parley.iam` | `UserRegistry`, `PrincipalChanges`, `ParleyPrincipal`, `ParleyPermission`, `Credential`, `StoredCredential`, `StoredCredentialType`, `ProofVerifier`, `Requester`, `AuthenticationResult`, `AuthorizationResult`, `ProtectedResource`, `Entity`, `EntityId`, `UserRegistryUnavailableException` |
 | `...iam.credential` | The kinds of credential a client offers: `PasswordCredential`, `TokenCredential`, `CertificateCredential`, `ProofCredential`, `VouchedCredential` |
 | `...iam.permission` | `BasicParleyPermission`, `StandardPermissions` |
 | `...iam.principal` | `BasicParleyPrincipal` |
@@ -26,13 +26,11 @@ vocabulary are in sub-packages, one per subject. The main package uses none of i
 
 | Type | Purpose |
 |---|---|
-| `UserRegistry` | The application's users. It checks the credentials it can check itself, hands out a stored secret for a proof, finds principals by name or id, gives group membership from either end (`findGroups(principal)`, directly or through other groups, and `findMembers(group)`, direct members; the registry is the authority for membership), and answers the permission check (`checkPermission`: ALLOWED, DENIED or UNAVAILABLE). The framework only reads it. |
-| `PrincipalManager` | Optional (an application checks with `instanceof`): create and delete users and groups, set attributes, add and remove members, set or remove a password, turn a user off and on (`setEnabled`; a turned-off user can't log in, holds nothing and isn't found, except by `findPrincipals`), and list by name (`findPrincipals(prefix, kind, limit)`). The methods don't check who is asking: that is the application's decision. |
-| `PermissionManager` | Optional, separate from `PrincipalManager` so an application can keep its users in one place and its grants in another: `grant`, `revoke`, `findGrants` (the holder's own grants, not its groups'), and `supportsGrant(toGroup, onResource)`, so an application offers only what the registry can keep. A registry refuses a grant it can't keep. |
-| `PrincipalChanges` | A change set: steps naming principals by name (so a step can name one an earlier step creates), applied with `PrincipalManager.apply(changes)`: every step or none, in one write. A step that can't work fails with an `IllegalArgumentException` naming it, and nothing is changed. Grant steps need a registry that is also a `PermissionManager`. `clear()` wipes the passwords the set holds. The single-step methods stay, each a change of its own. |
-| `BasicUserRegistry` | A registry kept in memory, and a `PrincipalManager` and `PermissionManager`: principals, groups (which may nest), PBKDF2 password logins and grants of every kind (a grant about a resource, or about the whole server, which holds on every resource). It allows a permission when the principal or one of its groups holds one that covers it, and applies a change set under its lock, putting everything back when a step fails. Use it as it is, fill it from a file or database, or extend it. |
+| `UserRegistry` | The application's users. It checks the credentials it can check itself, hands out a stored secret for a proof, finds principals by name or id, gives group membership from either end (`findGroups(principal)`, directly or through other groups, and `findMembers(group)`, direct members; the registry is the authority for membership), and answers the permission check (`checkPermission`: ALLOWED, DENIED or UNAVAILABLE). It also reads for a management page (`findDirectGroups`, `isEnabled`, `findPrincipals(prefix, kind, limit)`, `findGrants`, `supportsGrant`) and changes the registry for a principal that has the authority: `canModify(principal)` says whether the principal can change anything, and `apply(principal, changes)` makes a change set and says whether it was made (false means only that the principal isn't allowed; faults are exceptions). The interface fixes no permission names: each registry decides which permissions give authority. A registry that can't be changed answers false to both and keeps the read-only defaults. |
+| `PrincipalChanges` | A change set: steps naming principals by name (so a step can name one an earlier step creates), applied with `UserRegistry.apply(principal, changes)`: every step or none, in one write. A step that can't work fails with an `IllegalArgumentException` naming it, and nothing is changed. Grant steps need a registry that keeps the grant (`supportsGrant`). `clear()` wipes the passwords the set holds. |
+| `BasicUserRegistry` | A registry kept in memory, and a changeable `UserRegistry`: principals, groups (which may nest), PBKDF2 password logins and grants of every kind (a grant about a resource, or about the whole server, which holds on every resource). It allows a permission when the principal or one of its groups holds one that covers it, and applies a change set under its lock, putting everything back when a step fails. Use it as it is, fill it from a file or database, or extend it. |
 | `Requester` | Who is asking, with the connection's facts (address, local port, TLS, transport, server name, login methods used so far). Only the framework's session logs a requester in. |
-| `ForwardingUserRegistry` | Passes every `UserRegistry` call to another registry; extend it and override only what differs (a registry whose permission checks are down, a logging or caching wrapper, a read-only view). It is only a `UserRegistry`, so the wrapped registry's `PrincipalManager` and `PermissionManager` are hidden. |
+| `ForwardingUserRegistry` | Passes every `UserRegistry` call to another registry; extend it and override only what differs (a registry whose permission checks are down, a logging or caching wrapper, a read-only view). It passes the reads and the changes on; a view that can't be changed overrides `canModify` and `apply` to answer false. |
 | `UnavailableUserRegistry` | A registry that can't answer (its database is down, say): logins and permission checks are UNAVAILABLE and lookups throw `UserRegistryUnavailableException`, with the reason given, so a client is told to try again later, not that its password is wrong. |
 | `Credential` and its kinds | What a client offers: `PasswordCredential`, `TokenCredential`, `CertificateCredential`, `ProofCredential`, `VouchedCredential`. |
 | `StoredCredential`, `StoredCredentialType`, `ProofVerifier` | A stored secret for a proof (SCRAM, APOP, SSH keys, TSIG), and the protocol's own check of it. |
@@ -64,10 +62,9 @@ registry's and the application's to decide.
 
 ## Registries in other modules
 
-- parley-net's `FileUserRegistry`: a users file. It is a `PrincipalManager` and a `PermissionManager`:
+- parley-net's `FileUserRegistry`: a users file. It is changeable through `apply(principal, changes)` for a user holding `admin`:
   groups (`group: <name>` lines for groups with no members, and group attributes), turned-off users
   (`enabled=false`), grants to users about the whole server, and a change set applied as one rewrite of
   the file (none when a step fails).
-- parley-net-acl-jdbc's `JdbcUserRegistry`: a database. It is a `PrincipalManager` and a
-  `PermissionManager`: grants to users and groups about the whole server, and a change set applied in one
+- parley-net-acl-jdbc's `JdbcUserRegistry`: a database. It is changeable for an active user holding `admin`: grants to users and groups about the whole server, and a change set applied in one
   transaction, rolled back when a step fails.

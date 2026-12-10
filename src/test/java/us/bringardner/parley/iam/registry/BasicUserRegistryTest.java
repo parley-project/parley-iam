@@ -26,6 +26,7 @@ package us.bringardner.parley.iam.registry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,9 +44,7 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
-import us.bringardner.parley.iam.PermissionManager;
 import us.bringardner.parley.iam.PrincipalChanges;
-import us.bringardner.parley.iam.PrincipalManager;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredential;
@@ -208,8 +207,8 @@ class BasicUserRegistryTest {
         assertEquals(AuthorizationResult.Status.DENIED, registry.checkPermission(connected, read, null).getStatus(), "nobody logged in");
     }
     @Test
-    void groupsAreManagedThroughPrincipalManager() throws Exception {
-        PrincipalManager groups = registry;
+    void groupsAreManagedThroughTheRegistry() throws Exception {
+        BasicUserRegistry groups = registry;
         ParleyPrincipal support = groups.createGroup("support");
         assertTrue(support.isGroup());
         assertSame(support, registry.findPrincipal("Support"));
@@ -235,7 +234,7 @@ class BasicUserRegistryTest {
 
     @Test
     void groupChangesThatCantWorkAreRefused() throws Exception {
-        final PrincipalManager groups = registry;
+        final BasicUserRegistry groups = registry;
         registry.addMember(staff.getId(), sales.getId());
         final ParleyPrincipal stranger = BasicParleyPrincipal.group(EntityId.random(), "stranger");
         assertRefused(new Executable() {
@@ -322,12 +321,13 @@ class BasicUserRegistryTest {
         };
         assertEquals(0, plain.findGroups(tony).size());
         assertEquals(0, plain.findMembers(sales).size());
-        assertFalse(plain instanceof PrincipalManager);
+        assertFalse(plain.canModify(tony));
+        assertFalse(plain.apply(tony, new PrincipalChanges()));
     }
 
     @Test
     void principalsAreFoundByAttribute() throws Exception {
-        PrincipalManager manager = registry;
+        BasicUserRegistry manager = registry;
         ParleyPrincipal jose = manager.createUser("jose@bringardner.us");
         ParleyPrincipal ana = manager.createUser("ana@bringardner.us");
         ParleyPrincipal crew = manager.createGroup("crew@bringardner.us");
@@ -353,7 +353,7 @@ class BasicUserRegistryTest {
 
     @Test
     void usersAreManagedLikeGroups() throws Exception {
-        PrincipalManager manager = registry;
+        BasicUserRegistry manager = registry;
         ParleyPrincipal jose = manager.createUser("jose@bringardner.us");
         assertFalse(jose.isGroup());
         assertEquals(AuthenticationResult.Status.REFUSED, login("jose@bringardner.us", "pw").getStatus(), "no password yet");
@@ -379,7 +379,7 @@ class BasicUserRegistryTest {
 
     @Test
     void aTurnedOffUserIsAsIfGone() throws Exception {
-        PrincipalManager manager = registry;
+        BasicUserRegistry manager = registry;
         ParleyPermission read = new BasicParleyPermission(StandardPermissions.READ, null);
         registry.grant(tony.getId(), read);
         registry.addMember(sales.getId(), tony.getId());
@@ -394,7 +394,7 @@ class BasicUserRegistryTest {
         assertNull(registry.findPrincipal(tony.getId()));
         assertEquals(0, registry.findMembers(sales).size());
         assertEquals(0, registry.findGroups(tony).size());
-        assertEquals(java.util.List.of(tony), manager.findPrincipals("tony", PrincipalManager.Kind.USER, 0), "listed, so it can be turned on");
+        assertEquals(java.util.List.of(tony), manager.findPrincipals("tony", UserRegistry.Kind.USER, 0), "listed, so it can be turned on");
         assertEquals(Set.of(sales), manager.findDirectGroups(tony), "a management page still sees its groups");
 
         // changed while it is off: the servers still see none of it
@@ -411,7 +411,7 @@ class BasicUserRegistryTest {
 
     @Test
     void findDirectGroupsLeavesOutTheGroupsOfGroups() throws Exception {
-        PrincipalManager manager = registry;
+        BasicUserRegistry manager = registry;
         registry.addMember(sales.getId(), tony.getId());
         registry.addMember(staff.getId(), sales.getId());
         assertEquals(Set.of(sales), manager.findDirectGroups(tony), "not staff, which it is in through sales");
@@ -429,20 +429,20 @@ class BasicUserRegistryTest {
 
     @Test
     void principalsAreListedByName() throws Exception {
-        PrincipalManager manager = registry;
+        BasicUserRegistry manager = registry;
         manager.createUser("Alice@bringardner.us");
         manager.createGroup("support");
-        assertEquals(5, manager.findPrincipals(null, PrincipalManager.Kind.ANY, 0).size());
+        assertEquals(5, manager.findPrincipals(null, UserRegistry.Kind.ANY, 0).size());
         assertEquals(java.util.List.of("Alice@bringardner.us", "tony@bringardner.us"),
-                names(manager.findPrincipals("", PrincipalManager.Kind.USER, 0)), "sorted, case ignored");
-        assertEquals(java.util.List.of("sales", "staff", "support"), names(manager.findPrincipals(null, PrincipalManager.Kind.GROUP, 0)));
-        assertEquals(java.util.List.of("staff"), names(manager.findPrincipals("ST", PrincipalManager.Kind.ANY, 5)), "prefix, case ignored");
-        assertEquals(java.util.List.of("sales"), names(manager.findPrincipals("s", PrincipalManager.Kind.ANY, 1)), "the limit");
+                names(manager.findPrincipals("", UserRegistry.Kind.USER, 0)), "sorted, case ignored");
+        assertEquals(java.util.List.of("sales", "staff", "support"), names(manager.findPrincipals(null, UserRegistry.Kind.GROUP, 0)));
+        assertEquals(java.util.List.of("staff"), names(manager.findPrincipals("ST", UserRegistry.Kind.ANY, 5)), "prefix, case ignored");
+        assertEquals(java.util.List.of("sales"), names(manager.findPrincipals("s", UserRegistry.Kind.ANY, 1)), "the limit");
     }
 
     @Test
     void userChangesThatCantWorkAreRefused() throws Exception {
-        final PrincipalManager manager = registry;
+        final BasicUserRegistry manager = registry;
         final ParleyPrincipal stranger = BasicParleyPrincipal.user(EntityId.random(), "stranger");
         assertRefused(new Executable() {
             @Override
@@ -485,8 +485,8 @@ class BasicUserRegistryTest {
     }
 
     @Test
-    void grantsAreManagedThroughPermissionManager() throws Exception {
-        PermissionManager manager = registry;
+    void grantsAreManagedThroughTheRegistry() throws Exception {
+        BasicUserRegistry manager = registry;
         final EntityId inbox = EntityId.random();
         final EntityId other = EntityId.random();
         ProtectedResource inboxResource = resource(inbox);
@@ -589,10 +589,108 @@ class BasicUserRegistryTest {
         assertNull(registry.findPrincipal("jose@bringardner.us"), "the user made by an earlier step is gone again");
         assertNull(registry.findPrincipal("support"));
         assertEquals(AuthenticationResult.Status.AUTHENTICATED, login("tony@bringardner.us", "secret").getStatus(), "the old password");
-        assertEquals(3, registry.findPrincipals(null, PrincipalManager.Kind.ANY, 0).size());
+        assertEquals(3, registry.findPrincipals(null, UserRegistry.Kind.ANY, 0).size());
     }
 
     private static void assertRefused(Executable change, String why) {
         assertThrows(IllegalArgumentException.class, change, why);
+    }
+
+    // ---- who may change the registry ----
+
+    private ParleyPrincipal admin() {
+        ParleyPrincipal boss = BasicParleyPrincipal.user(EntityId.random(), "boss");
+        registry.addPrincipal(boss);
+        registry.grant(boss, new BasicParleyPermission(StandardPermissions.ADMIN, null));
+        return boss;
+    }
+
+    private ParleyPrincipal groupAdmin() {
+        ParleyPrincipal lead = BasicParleyPrincipal.user(EntityId.random(), "lead");
+        registry.addPrincipal(lead);
+        registry.grant(lead, new BasicParleyPermission(StandardPermissions.ADMIN, sales.getId()));
+        return lead;
+    }
+
+    @Test
+    void anAdministratorCanChangeAnything() throws Exception {
+        ParleyPrincipal boss = admin();
+        assertTrue(registry.canModify(boss));
+        PrincipalChanges changes = new PrincipalChanges().createUser("ann").addMember("sales", "ann");
+        assertTrue(registry.apply(boss, changes));
+        assertNotNull(registry.findUser("ann"));
+    }
+
+    @Test
+    void anAdministratorThroughAGroupCanChange() throws Exception {
+        ParleyPrincipal member = BasicParleyPrincipal.user(EntityId.random(), "member");
+        registry.addPrincipal(member);
+        registry.addMember(staff, member);
+        registry.grant(staff, new BasicParleyPermission(StandardPermissions.ADMIN, null));
+        assertTrue(registry.canModify(member));
+        assertTrue(registry.apply(member, new PrincipalChanges().createUser("bob")));
+    }
+
+    @Test
+    void aGroupAdministratorChangesOnlyThatGroup() throws Exception {
+        ParleyPrincipal lead = groupAdmin();
+        assertTrue(registry.canModify(lead));
+        assertTrue(registry.apply(lead, new PrincipalChanges().addMember("sales", "tony@bringardner.us")
+                .setAttribute("sales", "note", "x")));
+        assertTrue(registry.findGroups(tony).contains(sales));
+        assertTrue(registry.apply(lead, new PrincipalChanges().removeMember("sales", "tony@bringardner.us")));
+        assertFalse(registry.findGroups(tony).contains(sales));
+        assertFalse(registry.apply(lead, new PrincipalChanges().addMember("staff", "tony@bringardner.us")), "another group");
+        assertFalse(registry.apply(lead, new PrincipalChanges().createUser("eve")), "creating a user");
+        assertFalse(registry.apply(lead, new PrincipalChanges().grant("sales",
+                new BasicParleyPermission(StandardPermissions.READ, null))), "a grant");
+        assertNull(registry.findUser("eve"));
+    }
+
+    @Test
+    void aRefusedChangeSetChangesNothing() throws Exception {
+        ParleyPrincipal lead = groupAdmin();
+        PrincipalChanges changes = new PrincipalChanges().addMember("sales", "tony@bringardner.us")
+                .createUser("eve");
+        assertFalse(registry.apply(lead, changes));
+        assertFalse(registry.findGroups(tony).contains(sales), "the first step was undone too");
+    }
+
+    @Test
+    void thoseWithoutAuthorityAreRefused() throws Exception {
+        assertFalse(registry.canModify(tony));
+        assertFalse(registry.apply(tony, new PrincipalChanges().createUser("x")));
+        assertFalse(registry.canModify(null));
+        assertFalse(registry.apply(null, new PrincipalChanges().createUser("x")));
+        assertFalse(registry.canModify(sales), "a group is never the one asking");
+        ParleyPrincipal stranger = BasicParleyPrincipal.user(EntityId.random(), "stranger");
+        assertFalse(registry.canModify(stranger), "not in this registry");
+        ParleyPrincipal boss = admin();
+        registry.setEnabled(boss, false);
+        assertFalse(registry.canModify(boss), "switched off");
+        assertFalse(registry.apply(boss, new PrincipalChanges().createUser("x")));
+        assertNull(registry.findUser("x"));
+    }
+
+    @Test
+    void aStepThatCannotWorkIsRolledBack() throws Exception {
+        ParleyPrincipal boss = admin();
+        PrincipalChanges changes = new PrincipalChanges().createUser("ann").addMember("nogroup", "ann");
+        assertThrows(IllegalArgumentException.class, () -> registry.apply(boss, changes));
+        assertNull(registry.findUser("ann"));
+    }
+
+    @Test
+    void anEmptyChangeSetIsAllowedForAnAdministrator() throws Exception {
+        assertTrue(registry.apply(admin(), new PrincipalChanges()));
+    }
+
+    @Test
+    void aPasswordInAppliedChangesIsWiped() throws Exception {
+        ParleyPrincipal boss = admin();
+        PrincipalChanges changes = new PrincipalChanges().setPassword("tony@bringardner.us", "newpass".toCharArray());
+        assertTrue(registry.apply(boss, changes));
+        changes.clear();
+        assertEquals(AuthenticationResult.Status.AUTHENTICATED, login("tony@bringardner.us", "newpass").getStatus());
     }
 }

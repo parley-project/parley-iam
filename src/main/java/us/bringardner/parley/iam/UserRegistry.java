@@ -27,14 +27,26 @@ package us.bringardner.parley.iam;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 /**
  * The one place the framework asks about users: who they are, what secrets they have,
  * what groups they are in and what permissions they hold. It is implemented by the
  * application (a file, a database, LDAP, single sign-on), and everything it returns is
- * read-only to the framework. How principals, groups, attributes and grants are created
- * or changed is the implementation's business; this interface only reads.
+ * read-only to the framework.
+ * <p>
+ * The same interface is how an application changes the registry, for a principal that has the
+ * authority: {@link #canModify} asks whether a principal can change things at all, and
+ * {@link #apply} makes a set of changes on its behalf. What gives a principal that authority is
+ * each registry's own business: the interface fixes no permission names. A registry that can't
+ * be changed (the default) answers false to both.
+ * <p>
+ * The reads in the first part of the interface see only users and groups that can log in and
+ * hold permissions; the reads for a management page ({@link #findDirectGroups}, {@link #isEnabled},
+ * {@link #findPrincipals}, {@link #findGrants}) also see users that are turned off, so an
+ * administrator can turn one on again. They have defaults for a registry that has nothing to
+ * manage.
  */
 public interface UserRegistry extends Closeable {
 
@@ -155,6 +167,137 @@ public interface UserRegistry extends Closeable {
      */
     AuthorizationResult checkPermission(Requester requester, ParleyPermission needed,
             ProtectedResource resource);
+
+    // ---- For managing: reads that also see users that are turned off -------------------
+
+    /** Which principals {@link #findPrincipals} lists. */
+    enum Kind {
+        /** Users only */
+        USER,
+        /** Groups only */
+        GROUP,
+        /** Users and groups */
+        ANY
+    }
+
+    /**
+     * The groups this user or group was put in directly, not the groups those are in, for a
+     * management page. A turned-off user's groups are listed too, though {@link #findGroups}
+     * gives none while it is off, so its groups can be seen and changed without turning it on.
+     * The default is for a registry whose groups don't nest: it asks {@link #findGroups}.
+     *
+     * @param principal a user or group of this registry
+     * @return its groups; empty when it is in none; never null
+     * @throws IllegalArgumentException when the principal isn't in this registry
+     * @throws UserRegistryUnavailableException when the store can't be read now
+     * @since 2.0.0
+     */
+    default Set<ParleyPrincipal> findDirectGroups(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        return findGroups(principal);
+    }
+
+    /**
+     * A user who is turned off can't log in, holds no permissions and isn't found by
+     * {@link #findPrincipal(String)}, as if it were gone. The default is for a registry that
+     * can't turn a user off: a principal it finds is on.
+     *
+     * @param user a user of this registry
+     * @return false when the user is turned off; true for a group
+     * @throws UserRegistryUnavailableException when the store can't be read now
+     * @since 2.0.0
+     */
+    default boolean isEnabled(ParleyPrincipal user) throws UserRegistryUnavailableException {
+        return user != null && (user.isGroup() || findPrincipal(user.getId()) != null);
+    }
+
+    /**
+     * List principals whose names start with a prefix, for a management page: sorted by name,
+     * turned-off users included. Names are compared as the registry compares them. The default
+     * is for a registry that can't list what it holds: it lists nothing.
+     *
+     * @param prefix the start of the names; null or empty lists every principal
+     * @param kind users, groups, or both
+     * @param limit the most to list; 0 or less for no limit
+     * @return the principals; never null
+     * @throws UserRegistryUnavailableException when the store can't be read now
+     * @since 2.0.0
+     */
+    default List<ParleyPrincipal> findPrincipals(String prefix, Kind kind, int limit)
+            throws UserRegistryUnavailableException {
+        return Collections.emptyList();
+    }
+
+    /**
+     * Does this registry keep this kind of grant? An application asks before it offers a grant,
+     * as a server asks {@link #supports} before it offers a login method. The default keeps none.
+     *
+     * @param toGroup true for a grant to a group, false for one to a user
+     * @param onResource true for a grant about one resource, false for one about the server as a whole
+     * @return true when a grant step of {@link #apply} keeps such grants
+     * @since 2.0.0
+     */
+    default boolean supportsGrant(boolean toGroup, boolean onResource) {
+        return false;
+    }
+
+    /**
+     * The permissions granted to this user or group itself, not through its groups, for a
+     * management page. A turned-off user's grants are listed too. The default is for a registry
+     * that keeps no grants.
+     *
+     * @param holder a user or group of this registry
+     * @return its grants; empty when it has none; never null
+     * @throws IllegalArgumentException when the holder isn't in this registry
+     * @throws UserRegistryUnavailableException when the store can't be read now
+     * @since 2.0.0
+     */
+    default Set<ParleyPermission> findGrants(ParleyPrincipal holder) throws UserRegistryUnavailableException {
+        return Collections.emptySet();
+    }
+
+    // ---- Changing the registry, for a principal that has the authority -----------------
+
+    /**
+     * Can this principal change the registry at all? It doesn't know which change is wanted, so
+     * it is true for anyone who may change something, a group's administrator as well as a super
+     * user; {@link #apply} can still refuse a step outside that principal's scope. A user
+     * interface asks this to decide whether to offer editing. What gives the authority is the
+     * registry's own business. The default is for a registry that can't be changed: false.
+     *
+     * @param principal who would make the change; null means nobody
+     * @return true when the principal may change something
+     * @throws UserRegistryUnavailableException when the registry can't answer now
+     * @since 2.0.0
+     */
+    default boolean canModify(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        return false;
+    }
+
+    /**
+     * Make every change in the set on behalf of this principal, in order, or none of them:
+     * either all the steps are made and stored together, or the registry and its store are as
+     * they were. Use it for anything that must happen together (adding a user with its password,
+     * attributes, groups and grants). It is the only way to change a registry through this
+     * interface.
+     * <p>
+     * The registry checks the principal's authority for every step, and refuses the whole set
+     * when it lacks it for any: the answer is false, and nothing is changed. False means only
+     * that. A step that can't work (a name already taken, a principal that isn't there, a grant
+     * the registry doesn't keep) is a fault, not a refusal, and so is a store that can't be
+     * reached. The default is for a registry that can't be changed: false.
+     *
+     * @param principal who makes the change; null means nobody, so nothing is changed
+     * @param changes the steps
+     * @return true when every step was made; false when the principal isn't allowed
+     * @throws IllegalArgumentException when a step can't work; nothing was changed
+     * @throws UserRegistryUnavailableException when the store can't be read or changed now;
+     *             nothing was changed
+     * @since 2.0.0
+     */
+    default boolean apply(ParleyPrincipal principal, PrincipalChanges changes)
+            throws UserRegistryUnavailableException {
+        return false;
+    }
 
     /** Let go of connections and caches. The default does nothing. */
     @Override
