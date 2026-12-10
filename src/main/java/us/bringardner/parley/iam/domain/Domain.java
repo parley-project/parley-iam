@@ -109,4 +109,24 @@ public interface Domain {
 	 * @return how the login ended; never null and never an exception
 	 */
 	LoginResult authenticate(Credential credential);
+
+	/**
+	 * Makes the changes all together or not at all, in one transaction (decisions 12 and 61).
+	 * The steps are made in order and each sees what the earlier ones did, so a step can name a
+	 * user or group an earlier step created. A step that finds nothing to change is not an
+	 * error. Nothing is stored when any step fails. The domain does not check who is asking;
+	 * the application decides that.
+	 * <p>
+	 * Setting a password stores one scram-sha-256 credential, which also checks a plain
+	 * password (decision 63). Deleting sets the status to deleted and nothing else (decision 62).
+	 * Making a user active again, or creating a user with a name that is not in use, works as
+	 * the status rules say (decisions 29 and 41).
+	 *
+	 * @param changes what to do; the caller clears it afterwards
+	 * @throws IllegalArgumentException when a step can't work (a name that isn't there, a name
+	 *             already in use, a group named as a user); nothing was changed
+	 * @throws UserRegistryUnavailableException when the store can't be reached; nothing was
+	 *             changed
+	 */
+	void apply(DomainChanges changes) throws UserRegistryUnavailableException;
 }

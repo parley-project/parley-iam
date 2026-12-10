@@ -200,6 +200,12 @@ class MemoryDomainRegistry implements DomainRegistry {
 		}
 
 		@Override
+		public void apply(DomainChanges changes) throws UserRegistryUnavailableException {
+			registry.check();
+			throw new UnsupportedOperationException("this test domain is for reading only; the JDBC registry carries out changes");
+		}
+
+		@Override
 		public boolean supports(Class<? extends Credential> kind, StoredCredentialType stored) {
 			return kind == PasswordCredential.class || (kind == ProofCredential.class && TEST_SECRET.equals(stored));
 		}
