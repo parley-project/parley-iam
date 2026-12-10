@@ -51,6 +51,23 @@ import java.util.Set;
 public interface UserRegistry extends Closeable {
 
     /**
+     * Setting naming the registry class a server or application uses when it was given none: a
+     * public class with a no-argument constructor. A server also has its own
+     * {@code <prefix>.authenticationProvider} for this, which wins.
+     *
+     * @since 2.0.0
+     */
+    String PROPERTY_REGISTRY = "parley.iam.registry";
+
+    /**
+     * The property prefix of a registry's own settings when its user gives none
+     * ({@link #initialize()}): the settings are {@code parley.iam.registry.<name>}.
+     *
+     * @since 2.0.0
+     */
+    String DEFAULT_PROPERTY_PREFIX = PROPERTY_REGISTRY;
+
+    /**
      * Can every user who can log in use this kind of credential? A server offers a login
      * method only when the answer is yes, because a client that picks an offered method
      * often can't fall back to another.
@@ -297,6 +314,38 @@ public interface UserRegistry extends Closeable {
     default boolean apply(ParleyPrincipal principal, PrincipalChanges changes)
             throws UserRegistryUnavailableException {
         return false;
+    }
+
+    /**
+     * Start this registry, reading its own settings under {@link #DEFAULT_PROPERTY_PREFIX}: the
+     * same as {@code initialize(DEFAULT_PROPERTY_PREFIX)}. An application that has no server
+     * prefix of its own calls this.
+     *
+     * @throws IOException if the settings are missing or wrong, or the store can't be used
+     *         (a {@link UserRegistryUnavailableException})
+     * @since 2.0.0
+     */
+    default void initialize() throws IOException {
+        initialize(DEFAULT_PROPERTY_PREFIX);
+    }
+
+    /**
+     * Start this registry. The framework calls this once, right after it makes the class a
+     * setting names, and the registry reads its own settings, whatever it keeps them in; nothing
+     * about how it stores users is part of this interface. A registry that needs no setup
+     * ignores it (the default does nothing).
+     * <p>
+     * The argument says where to find the settings, to start with the property prefix of the server
+     * or application that uses the registry: a registry that has a setting of its own looks for
+     * {@code <propertyPrefix>.<name>} first, then for the shared {@code parley.iam.registry.<name>}.
+     *
+     * @param propertyPrefix the property prefix of the user of this registry, or
+     *        {@link #DEFAULT_PROPERTY_PREFIX}
+     * @throws IOException if the settings are missing or wrong, or the store can't be used
+     *         (a {@link UserRegistryUnavailableException})
+     * @since 2.0.0
+     */
+    default void initialize(String propertyPrefix) throws IOException {
     }
 
     /** Let go of connections and caches. The default does nothing. */
