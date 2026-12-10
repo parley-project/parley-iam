@@ -31,8 +31,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Changes to users, groups and grants that a {@link PrincipalManager} makes all together or not
- * at all ({@link PrincipalManager#apply}): adding a user with its password, attributes, groups and
+ * Changes to users, groups and grants that a {@link UserRegistry} makes all together or not
+ * at all ({@link UserRegistry#apply}), for a principal that has the authority: adding a user with its password, attributes, groups and
  * grants, say. The steps are made in the order they were added, and a step names its principals
  * by name, so it can name one an earlier step creates:
  * <pre>
@@ -43,11 +43,32 @@ import java.util.Objects;
  *         .createGroup("sales@bringardner.us")
  *         .addMember("sales@bringardner.us", "tony@bringardner.us")
  *         .grant("tony@bringardner.us", new BasicParleyPermission(StandardPermissions.READ, null));
- * registry.apply(changes);
+ * registry.apply(administrator, changes);
  * changes.clear(); // wipes the password
  * </pre>
- * The steps mean what the {@link PrincipalManager} and {@link PermissionManager} methods of the
- * same names mean; a step that finds nothing to change (adding a member already there, revoking
+ * What each step does:
+ * <ul>
+ * <li>createUser: a user with no password (it can't log in until it has one), no groups and no
+ * attributes, turned on. createGroup: a group with no members and no attributes. A name that is
+ * empty, can't be stored or is taken by a user or a group can't work.</li>
+ * <li>delete: a user or group with everything the registry keeps for it (a user's password and
+ * memberships, a group's members' memberships in it, its attributes and grants). What the
+ * application keeps elsewhere (a mailbox, files it owns) is the application's to deal with.</li>
+ * <li>setAttribute: set or, with a null value, remove one attribute. The application names its
+ * attributes; a registry may keep some names for itself.</li>
+ * <li>addMember, removeMember: put a user or group in a group, or take a direct member out. The
+ * registry says what members a group takes (one whose groups don't nest takes users only), and
+ * refuses a loop.</li>
+ * <li>setPassword: a password replaces any the user had; the registry keeps whatever its logins
+ * need (a hash, SCRAM credentials), never more than it must. removePassword takes it away, so
+ * the user can't log in with one. A group has no password.</li>
+ * <li>setEnabled: turn a user off without deleting it, or on again. A turned-off user keeps its
+ * password, groups and attributes, can't log in and holds no permissions.</li>
+ * <li>grant, revoke: give a user or group a permission about a resource or the server as a
+ * whole, or take it away; what it holds through its groups stays. A registry keeps only the grants
+ * it says it does ({@link UserRegistry#supportsGrant}).</li>
+ * </ul>
+ * A step that finds nothing to change (adding a member already there, revoking
  * a permission not held, deleting a principal that isn't there) changes nothing and isn't an
  * error. A change set is not safe for use by several threads at once.
  */
@@ -59,7 +80,7 @@ public final class PrincipalChanges {
         SET_PASSWORD, REMOVE_PASSWORD, SET_ENABLED, GRANT, REVOKE
     }
 
-    /** One step: an action and what it needs. Read by registries carrying out {@link PrincipalManager#apply}. */
+    /** One step: an action and what it needs. Read by registries carrying out {@link UserRegistry#apply}. */
     public static final class Step {
         private final Action action;
         private final String name;
@@ -214,12 +235,12 @@ public final class PrincipalChanges {
         return add(Action.SET_ENABLED, user, null, null, null, enabled, null);
     }
 
-    /** Give a user or group a permission (needs a registry that is also a {@link PermissionManager}). */
+    /** Give a user or group a permission. */
     public PrincipalChanges grant(String holder, ParleyPermission permission) {
         return add(Action.GRANT, holder, null, null, null, true, Objects.requireNonNull(permission, "permission"));
     }
 
-    /** Take a permission away from a user or group (needs a {@link PermissionManager}). */
+    /** Take a permission away from a user or group. */
     public PrincipalChanges revoke(String holder, ParleyPermission permission) {
         return add(Action.REVOKE, holder, null, null, null, true, Objects.requireNonNull(permission, "permission"));
     }

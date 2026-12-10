@@ -42,8 +42,6 @@ import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
-import us.bringardner.parley.iam.PermissionManager;
-import us.bringardner.parley.iam.PrincipalManager;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredentialType;
@@ -99,11 +97,38 @@ class WrappedRegistriesTest {
     }
 
     @Test
-    void forwardingHidesTheManagers() {
+    void forwardingPassesTheChangesOn() throws Exception {
         UserRegistry wrapped = new ForwardingUserRegistry(users);
-        assertTrue(users instanceof PrincipalManager && users instanceof PermissionManager);
-        assertFalse(wrapped instanceof PrincipalManager, "only the reading part");
-        assertFalse(wrapped instanceof PermissionManager, "only the reading part");
+        assertEquals(users.canModify(tony), wrapped.canModify(tony));
+        assertEquals(users.supportsGrant(false, false), wrapped.supportsGrant(false, false));
+        assertEquals(users.findGrants(tony), wrapped.findGrants(tony));
+        assertEquals(users.isEnabled(tony), wrapped.isEnabled(tony));
+    }
+
+    @Test
+    void aWrapperThatCannotBeChangedAnswersFalse() throws Exception {
+        UserRegistry viewOnly = new ForwardingUserRegistry(users) {
+            @Override
+            public boolean canModify(ParleyPrincipal principal) {
+                return false;
+            }
+
+            @Override
+            public boolean apply(ParleyPrincipal principal, us.bringardner.parley.iam.PrincipalChanges changes) {
+                return false;
+            }
+        };
+        assertFalse(viewOnly.canModify(tony));
+        assertFalse(viewOnly.apply(tony, new us.bringardner.parley.iam.PrincipalChanges()));
+    }
+
+    @Test
+    void anUnavailableRegistryThrowsForChanges() {
+        UserRegistry down = new UnavailableUserRegistry("down");
+        assertThrows(UserRegistryUnavailableException.class, () -> down.canModify(tony));
+        assertThrows(UserRegistryUnavailableException.class,
+                () -> down.apply(tony, new us.bringardner.parley.iam.PrincipalChanges()));
+        assertThrows(UserRegistryUnavailableException.class, () -> down.findGrants(tony));
     }
 
     @Test

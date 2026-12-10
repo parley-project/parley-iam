@@ -50,9 +50,7 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
-import us.bringardner.parley.iam.PermissionManager;
 import us.bringardner.parley.iam.PrincipalChanges;
-import us.bringardner.parley.iam.PrincipalManager;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredential;
@@ -61,6 +59,7 @@ import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.UserRegistryUnavailableException;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
+import us.bringardner.parley.iam.permission.StandardPermissions;
 import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
 
 /**
@@ -68,10 +67,15 @@ import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
  * in memory. An application can use it as it is, fill it from its own files or database,
  * or extend it.
  * <p>
- * The framework only reads it, through {@link UserRegistry}. The methods that change it are
- * for the application: users and groups through {@link PrincipalManager}, grants through
- * {@link PermissionManager} (to users and groups, about a resource or the whole server), and
- * {@link #addPrincipal}, {@link #grant(EntityId, ParleyPermission)} and their opposites, which take ids.
+ * The framework only reads it, through {@link UserRegistry}. An application changes it in two
+ * ways. For a principal that has the authority it uses {@link #apply(ParleyPrincipal, PrincipalChanges)}
+ * (ask {@link #canModify} first); the authority here is the permission
+ * {@link StandardPermissions#ADMIN} about the server as a whole, which allows every change, or
+ * about one group, which allows only changing that group's members and attributes. To fill the
+ * registry in the first place (the first administrator, a load from its own files or database)
+ * the application uses the methods that don't check who is asking: {@link #createUser},
+ * {@link #createGroup}, {@link #apply(PrincipalChanges)}, {@link #addPrincipal},
+ * {@link #grant(EntityId, ParleyPermission)} and their opposites.
  * <ul>
  * <li>Logins: passwords only, stored as PBKDF2 hashes (never the password itself). A group
  * can't log in. An unknown user takes as long to refuse as a known one.</li>
@@ -84,7 +88,7 @@ import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
  * A subclass backed by a file or a database may throw {@link UserRegistryUnavailableException}
  * from the find methods when it can't be reached.
  */
-public class BasicUserRegistry implements PrincipalManager, PermissionManager {
+public class BasicUserRegistry implements UserRegistry {
 
     /** The login method reported for a password login. */
     public static final String PASSWORD_METHOD = "password";
@@ -287,10 +291,17 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         }
     }
 
-    // ---- PrincipalManager, for the application -----------------------------------------
+    // ---- Setting up: these don't check who is asking ------------------------------------
 
-    /** A user with a new random id. */
-    @Override
+    /**
+     * A user with a new random id, no password (it can't log in until it has one), no groups and no
+     * attributes, turned on. This and the methods below make a change without checking who is
+     * asking: they are for the application filling in the registry (the first administrator, a load
+     * from its own files or database). To change it on behalf of a principal use
+     * {@link #apply(ParleyPrincipal, PrincipalChanges)}.
+     *
+     * @throws IllegalArgumentException when the name is empty or taken by a user or a group
+     */
     public ParleyPrincipal createUser(String name) {
         checkName(name);
         ParleyPrincipal user = BasicParleyPrincipal.user(EntityId.random(), name);
@@ -299,7 +310,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
     }
 
     /** A group with a new random id. */
-    @Override
     public ParleyPrincipal createGroup(String name) {
         checkName(name);
         ParleyPrincipal group = BasicParleyPrincipal.group(EntityId.random(), name);
@@ -307,13 +317,11 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         return group;
     }
 
-    @Override
     public boolean deletePrincipal(ParleyPrincipal principal) {
         Objects.requireNonNull(principal, "principal");
         return removePrincipal(principal.getId());
     }
 
-    @Override
     public ParleyPrincipal setAttribute(ParleyPrincipal principal, String name, String value) {
         Objects.requireNonNull(principal, "principal");
         if (name == null || name.trim().isEmpty()) {
@@ -336,7 +344,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         }
     }
 
-    @Override
     public void setPassword(ParleyPrincipal user, char[] password) {
         Objects.requireNonNull(user, "user");
         if (password == null || password.length == 0) {
@@ -345,7 +352,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         setPassword(user.getId(), password);
     }
 
-    @Override
     public boolean removePassword(ParleyPrincipal user) {
         Objects.requireNonNull(user, "user");
         synchronized (lock) {
@@ -354,7 +360,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         }
     }
 
-    @Override
     public void setEnabled(ParleyPrincipal user, boolean enabled) {
         Objects.requireNonNull(user, "user");
         synchronized (lock) {
@@ -396,7 +401,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
     }
 
     /** Groups nest here, so the member may be a group, as long as that makes no loop. */
-    @Override
     public boolean addMember(ParleyPrincipal group, ParleyPrincipal member) {
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(member, "member");
@@ -428,37 +432,119 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         }
     }
 
-    @Override
     public boolean removeMember(ParleyPrincipal group, ParleyPrincipal member) {
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(member, "member");
         return removeMember(group.getId(), member.getId());
     }
 
-    // ---- PrincipalManager.apply: all the steps or none --------------------------------
+    // ---- apply: all the steps or none --------------------------------------------------
+
+    /**
+     * Whether the principal holds the authority to change something here: the permission
+     * {@link StandardPermissions#ADMIN}, itself or through a group, about the server as a whole or
+     * about a group of this registry. A user who is turned off, and one that isn't here, hold nothing.
+     */
+    @Override
+    public boolean canModify(ParleyPrincipal principal) {
+        if (principal == null) {
+            return false;
+        }
+        synchronized (lock) {
+            ParleyPrincipal stored = principals.get(principal.getId());
+            if (stored == null || stored.isGroup() || disabled.contains(stored.getId())) {
+                return false;
+            }
+            List<ParleyPrincipal> holders = new ArrayList<ParleyPrincipal>();
+            holders.add(stored);
+            holders.addAll(findGroups(stored));
+            for (ParleyPrincipal holder : holders) {
+                for (ParleyPermission permission : findPermissions(holder)) {
+                    if (!isAdmin(permission)) {
+                        continue;
+                    }
+                    EntityId about = permission.getResourceId();
+                    ParleyPrincipal resource = about == null ? null : principals.get(about);
+                    if (about == null || (resource != null && resource.isGroup())) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
 
     /**
      * The steps are made one by one while holding the registry's lock, so nobody sees a change
-     * set half made; if one fails, everything is put back as it was before the first.
+     * set half made. If the principal isn't allowed a step, or one can't work, everything is put
+     * back as it was before the first. A step that changes a group's members or attributes needs
+     * {@link StandardPermissions#ADMIN} about that group or about the server; every other step
+     * needs it about the server as a whole.
      */
     @Override
+    public boolean apply(ParleyPrincipal principal, PrincipalChanges changes) {
+        Objects.requireNonNull(changes, "changes");
+        if (principal == null) {
+            return false;
+        }
+        return applySteps(principal, changes);
+    }
+
+    /**
+     * Makes every change in the set without checking who is asking, for the application filling in
+     * the registry; the steps are made all together or none, as in
+     * {@link #apply(ParleyPrincipal, PrincipalChanges)}.
+     *
+     * @throws IllegalArgumentException when a step can't work; nothing was changed
+     */
     public void apply(PrincipalChanges changes) {
         Objects.requireNonNull(changes, "changes");
+        applySteps(null, changes);
+    }
+
+    /** @param asker who is asking, or null when nobody's authority is checked */
+    private boolean applySteps(ParleyPrincipal asker, PrincipalChanges changes) {
         synchronized (lock) {
             Snapshot before = new Snapshot();
             try {
                 for (PrincipalChanges.Step step : changes.getSteps()) {
+                    if (asker != null && !mayRun(asker, step)) {
+                        before.restore();
+                        return false;
+                    }
                     try {
                         run(step);
                     } catch (IllegalArgumentException e) {
                         throw new IllegalArgumentException(step + ": " + e.getMessage(), e);
                     }
                 }
+                return true;
             } catch (RuntimeException e) {
                 before.restore();
                 throw e;
             }
         }
+    }
+
+    /** Is the principal allowed this step, as the registry is now? Called holding the lock. */
+    private boolean mayRun(ParleyPrincipal asker, PrincipalChanges.Step step) {
+        EntityId scope = null;
+        PrincipalChanges.Action action = step.getAction();
+        if (action == PrincipalChanges.Action.ADD_MEMBER || action == PrincipalChanges.Action.REMOVE_MEMBER
+                || action == PrincipalChanges.Action.SET_ATTRIBUTE) {
+            ParleyPrincipal target = byName(step.getName());
+            if (target != null && target.isGroup()) {
+                scope = target.getId();
+            }
+        }
+        AuthorizationResult result = checkPermission(
+                Requester.withoutAddress("registry").loggedIn(AuthenticationResult.authenticated(asker, "registry")),
+                new BasicParleyPermission(StandardPermissions.ADMIN, scope), null);
+        return result.getStatus() == AuthorizationResult.Status.ALLOWED;
+    }
+
+    private static boolean isAdmin(ParleyPermission permission) {
+        return StandardPermissions.ADMIN.equalsIgnoreCase(permission.getName());
     }
 
     /** Called holding the lock. */
@@ -565,7 +651,7 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         return ret;
     }
 
-    // ---- PermissionManager, for the application ----------------------------------------
+    // ---- Grants and the reads for a management page -----------------------------------
 
     /** Every kind: to users and groups, about a resource or the whole server. */
     @Override
@@ -573,7 +659,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         return true;
     }
 
-    @Override
     public boolean grant(ParleyPrincipal holder, ParleyPermission permission) {
         Objects.requireNonNull(holder, "holder");
         Objects.requireNonNull(permission, "permission");
@@ -588,7 +673,6 @@ public class BasicUserRegistry implements PrincipalManager, PermissionManager {
         }
     }
 
-    @Override
     public boolean revoke(ParleyPrincipal holder, ParleyPermission permission) {
         Objects.requireNonNull(holder, "holder");
         synchronized (lock) {

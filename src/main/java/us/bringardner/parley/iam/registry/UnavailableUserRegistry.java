@@ -24,6 +24,7 @@
  */
 package us.bringardner.parley.iam.registry;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -33,6 +34,7 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.PrincipalChanges;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredential;
@@ -43,7 +45,7 @@ import us.bringardner.parley.iam.UserRegistryUnavailableException;
 /**
  * A registry that can't answer anything, as one whose database is down: every login is
  * UNAVAILABLE, every lookup throws {@link UserRegistryUnavailableException}, every permission check
- * is UNAVAILABLE, all with the reason given. It says it supports every kind of credential, so a
+ * is UNAVAILABLE, every question about who may change it and every change throws too, all with the reason given. It says it supports every kind of credential, so a
  * server still offers them (SCRAM, APOP) and the client is told to try again later, not that its
  * password is wrong.
  *
@@ -101,6 +103,38 @@ public class UnavailableUserRegistry implements UserRegistry {
 
     @Override
     public Set<ParleyPrincipal> findMembers(ParleyPrincipal group) throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
+    public Set<ParleyPrincipal> findDirectGroups(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
+    public boolean isEnabled(ParleyPrincipal user) throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
+    public List<ParleyPrincipal> findPrincipals(String prefix, Kind kind, int limit)
+            throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
+    public Set<ParleyPermission> findGrants(ParleyPrincipal holder) throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
+    public boolean canModify(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
+    public boolean apply(ParleyPrincipal principal, PrincipalChanges changes)
+            throws UserRegistryUnavailableException {
         throw new UserRegistryUnavailableException(reason);
     }
 
