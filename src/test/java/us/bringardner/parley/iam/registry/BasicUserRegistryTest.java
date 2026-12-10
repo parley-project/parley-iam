@@ -207,7 +207,7 @@ class BasicUserRegistryTest {
         assertEquals(AuthorizationResult.Status.DENIED, registry.checkPermission(connected, read, null).getStatus(), "nobody logged in");
     }
     @Test
-    void groupsAreManagedThroughPrincipalManager() throws Exception {
+    void groupsAreManagedThroughTheRegistry() throws Exception {
         BasicUserRegistry groups = registry;
         ParleyPrincipal support = groups.createGroup("support");
         assertTrue(support.isGroup());
@@ -485,7 +485,7 @@ class BasicUserRegistryTest {
     }
 
     @Test
-    void grantsAreManagedThroughPermissionManager() throws Exception {
+    void grantsAreManagedThroughTheRegistry() throws Exception {
         BasicUserRegistry manager = registry;
         final EntityId inbox = EntityId.random();
         final EntityId other = EntityId.random();
