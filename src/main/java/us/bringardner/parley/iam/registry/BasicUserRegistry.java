@@ -530,6 +530,15 @@ public class BasicUserRegistry implements UserRegistry {
 
     /** Is the principal allowed this step, as the registry is now? Called holding the lock. */
     private boolean mayRun(ParleyPrincipal asker, PrincipalChanges.Step step) {
+        if (step.isOwnData(asker.getName())) {
+            // a user owns their own data: an active user, acting on their own principal, needs no administrator
+            ParleyPrincipal stored = principals.get(asker.getId());
+            ParleyPrincipal target = byName(step.getName());
+            if (stored != null && stored.getKind() == Kind.USER && !disabled.contains(stored.getId()) && target != null
+                    && target.getId().equals(stored.getId())) {
+                return true;
+            }
+        }
         EntityId scope = null;
         PrincipalChanges.Action action = step.getAction();
         if (action == PrincipalChanges.Action.ADD_MEMBER || action == PrincipalChanges.Action.REMOVE_MEMBER

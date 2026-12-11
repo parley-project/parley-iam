@@ -369,7 +369,12 @@ public interface UserRegistry extends Closeable {
      * interface.
      * <p>
      * The registry checks the principal's authority for every step, and refuses the whole set
-     * when it lacks it for any: the answer is false, and nothing is changed. False means only
+     * when it lacks it for any: the answer is false, and nothing is changed. A user owns their
+     * own data: an active user may set their own password and their own attributes
+     * ({@link PrincipalChanges.Step#isOwnData}) without being an administrator, so a registry that
+     * keeps users lets them through for those steps and for no other (their name, permissions, groups and whether they are
+     * turned on stay with an administrator). {@link #canModify} stays about administrators and
+     * is not true for that reason alone. False means only
      * that. A step that can't work (a name already taken, a principal that isn't there, a grant
      * the registry doesn't keep) is a fault, not a refusal, and so is a store that can't be
      * reached. The default is for a registry that can't be changed: false.

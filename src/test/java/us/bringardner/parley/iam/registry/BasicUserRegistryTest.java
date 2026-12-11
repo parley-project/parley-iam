@@ -819,4 +819,35 @@ class BasicUserRegistryTest {
         assertThrows(IllegalArgumentException.class, () -> fresh.addPrincipal(lookalike));
         assertFalse(UserRegistry.isSuperUser(null));
     }
+
+    @Test
+    void anActiveUserChangesTheirOwnPasswordAndAttributesAndNothingElse() throws Exception {
+        ParleyPrincipal pat = BasicParleyPrincipal.user(EntityId.random(), "pat@bringardner.us");
+        registry.addPrincipal(pat);
+        // tony holds no administrator permission: his own data is his
+        assertFalse(registry.canModify(tony), "own data doesn't make an administrator");
+        assertTrue(registry.apply(tony, new PrincipalChanges().setAttribute(tony.getName(), "forward", "a@example.org")
+                .setAttribute(tony.getName(), "alias.sales", "true")));
+        assertEquals("a@example.org", registry.findPrincipal(tony.getName()).getAttribute("forward"));
+        assertTrue(registry.apply(tony, new PrincipalChanges().setPassword(tony.getName(), "newsecret".toCharArray())));
+        assertEquals(AuthenticationResult.Status.AUTHENTICATED, login(tony.getName(), "newsecret").getStatus());
+        assertEquals(AuthenticationResult.Status.REFUSED, login(tony.getName(), "secret").getStatus());
+        // another user's data, a group, a user's standing and permissions are not
+        assertFalse(registry.apply(tony, new PrincipalChanges().setAttribute(pat.getName(), "forward", "x@example.org")));
+        assertFalse(registry.apply(tony, new PrincipalChanges().setAttribute("sales", "k", "v")));
+        assertFalse(registry.apply(tony, new PrincipalChanges().setEnabled(tony.getName(), false)));
+        assertFalse(registry.apply(tony, new PrincipalChanges().grant(tony.getName(), new BasicParleyPermission(StandardPermissions.ADMIN, null))));
+        assertFalse(registry.apply(tony, new PrincipalChanges().addMember("sales", tony.getName())));
+        assertFalse(registry.apply(tony, new PrincipalChanges().removePassword(tony.getName())));
+        assertNull(registry.findPrincipal(pat.getName()).getAttribute("forward"));
+        // all or none: a set with an own step and one that isn't changes nothing
+        assertFalse(registry.apply(tony, new PrincipalChanges().setAttribute(tony.getName(), "forward", "b@example.org")
+                .setAttribute(pat.getName(), "forward", "c@example.org")));
+        assertEquals("a@example.org", registry.findPrincipal(tony.getName()).getAttribute("forward"));
+        // a lookalike with another id, and a user who is turned off, are nobody
+        ParleyPrincipal lookalike = BasicParleyPrincipal.user(EntityId.random(), tony.getName());
+        assertFalse(registry.apply(lookalike, new PrincipalChanges().setAttribute(tony.getName(), "forward", "z@example.org")));
+        assertTrue(registry.apply(UserRegistry.SUPER_USER, new PrincipalChanges().setEnabled(pat.getName(), false)));
+        assertFalse(registry.apply(pat, new PrincipalChanges().setAttribute(pat.getName(), "forward", "p@example.org")));
+    }
 }

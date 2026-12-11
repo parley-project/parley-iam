@@ -115,6 +115,20 @@ public final class PrincipalChanges {
             return name;
         }
 
+        /**
+         * Is this step about the data a user owns: a new password or an attribute of that very user
+         * (not a group, not another user's)? A registry lets an active user make these steps without
+         * administrator authority; every other step (a name, a group, permissions, turning a user on or off) stays with
+         * an administrator.
+         *
+         * @param userName the name of the user who would make the step
+         * @return true when the step only sets that user's own password or one of that user's own attributes
+         */
+        public boolean isOwnData(String userName) {
+            return userName != null && name != null && name.equals(userName)
+                    && (action == Action.SET_ATTRIBUTE || action == Action.SET_PASSWORD);
+        }
+
         /** @return the member, for {@link Action#ADD_MEMBER} and {@link Action#REMOVE_MEMBER}; else null */
         public String getMember() {
             return other;
