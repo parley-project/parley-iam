@@ -493,7 +493,7 @@ class BasicUserRegistryTest {
 
     @Test
     void aChangeSetCreatesAndDeletesADomain() throws Exception {
-        registry.apply(new PrincipalChanges().createDomain("Example.com").setAttribute("example.com", "owner", "tony"));
+        registry.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createDomain("Example.com").setAttribute("example.com", "owner", "tony"));
 
         ParleyPrincipal domain = registry.findDomain("EXAMPLE.COM");
         assertNotNull(domain);
@@ -501,13 +501,13 @@ class BasicUserRegistryTest {
         assertEquals("Example.com", domain.getName(), "the name as it was written");
         assertEquals(Set.of(domain), registry.findDomains());
 
-        assertThrows(IllegalArgumentException.class, () -> registry.apply(new PrincipalChanges().createDomain("example.com")),
+        assertThrows(IllegalArgumentException.class, () -> registry.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createDomain("example.com")),
                 "the name is taken");
-        assertThrows(IllegalArgumentException.class, () -> registry.apply(new PrincipalChanges().createDomain("sales")),
+        assertThrows(IllegalArgumentException.class, () -> registry.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createDomain("sales")),
                 "the name of a group");
         assertEquals(1, registry.findDomains().size(), "a refused change set changes nothing");
 
-        registry.apply(new PrincipalChanges().delete("example.com"));
+        registry.apply(UserRegistry.SUPER_USER, new PrincipalChanges().delete("example.com"));
         assertNull(registry.findDomain("example.com"));
         assertEquals(0, registry.findDomains().size());
     }
@@ -657,7 +657,7 @@ class BasicUserRegistryTest {
                 .addMember("support", "jose@bringardner.us")
                 .addMember("sales", "jose@bringardner.us")
                 .grant("jose@bringardner.us", new BasicParleyPermission(StandardPermissions.READ, null));
-        registry.apply(changes);
+        registry.apply(UserRegistry.SUPER_USER, changes);
         changes.clear();
         assertEquals(0, changes.getSteps().get(1).getPassword()[0], "clear wipes the password");
         ParleyPrincipal jose = registry.findPrincipal("jose@bringardner.us");
@@ -679,7 +679,7 @@ class BasicUserRegistryTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, new Executable() {
             @Override
             public void execute() throws Throwable {
-                registry.apply(changes);
+                registry.apply(UserRegistry.SUPER_USER, changes);
             }
         });
         assertTrue(e.getMessage().contains("nosuchgroup"), e.getMessage());
@@ -789,5 +789,29 @@ class BasicUserRegistryTest {
         assertTrue(registry.apply(boss, changes));
         changes.clear();
         assertEquals(AuthenticationResult.Status.AUTHENTICATED, login("tony@bringardner.us", "newpass").getStatus());
+    }
+
+    @Test
+    void theSuperUserMayMakeEveryChangeAndNobodyElseNeedsToBeThere() throws Exception {
+        BasicUserRegistry fresh = new BasicUserRegistry(1);
+        assertTrue(fresh.canModify(UserRegistry.SUPER_USER));
+        assertFalse(fresh.canModify(null));
+        assertTrue(fresh.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createUser("root").grant("root", new BasicParleyPermission(StandardPermissions.ADMIN, null))));
+        assertEquals("root", fresh.findPrincipal("root").getName());
+        assertFalse(fresh.apply(null, new PrincipalChanges().createUser("nobody")), "null is nobody");
+        assertNull(fresh.findPrincipal("nobody"));
+    }
+
+    @Test
+    void theSuperUserIsNeverFoundAndItsNameIsReserved() throws Exception {
+        BasicUserRegistry fresh = new BasicUserRegistry(1);
+        assertNull(fresh.findPrincipal(UserRegistry.SUPER_USER.getName()));
+        assertNull(fresh.findPrincipal(UserRegistry.SUPER_USER.getId()));
+        assertThrows(IllegalArgumentException.class,
+                () -> fresh.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createUser(UserRegistry.SUPER_USER.getName())));
+        assertThrows(IllegalArgumentException.class,
+                () -> fresh.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createGroup("PARLEY:Super-User")));
+        assertTrue(UserRegistry.isSuperUser(UserRegistry.SUPER_USER));
+        assertFalse(UserRegistry.isSuperUser(null));
     }
 }

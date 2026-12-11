@@ -67,15 +67,15 @@ import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
  * in memory. An application can use it as it is, fill it from its own files or database,
  * or extend it.
  * <p>
- * The framework only reads it, through {@link UserRegistry}. An application changes it in two
- * ways. For a principal that has the authority it uses {@link #apply(ParleyPrincipal, PrincipalChanges)}
- * (ask {@link #canModify} first); the authority here is the permission
- * {@link StandardPermissions#ADMIN} about the server as a whole, which allows every change, or
- * about one group, which allows only changing that group's members and attributes. To fill the
- * registry in the first place (the first administrator, a load from its own files or database)
- * the application uses the methods that don't check who is asking: {@link #createUser},
- * {@link #createGroup}, {@link #apply(PrincipalChanges)}, {@link #addPrincipal},
- * {@link #grant(EntityId, ParleyPermission)} and their opposites.
+ * The framework only reads it, through {@link UserRegistry}. An application changes it one way:
+ * {@link #apply(ParleyPrincipal, PrincipalChanges)} for a principal that has the authority (ask
+ * {@link #canModify} first). The authority here is the permission {@link StandardPermissions#ADMIN}
+ * about the server as a whole, which allows every change, or about one group, which allows only
+ * changing that group's members and attributes. The application itself acts as
+ * {@link UserRegistry#SUPER_USER}, which may make every change. The methods that make one change
+ * without asking who is asking ({@link #createUser}, {@link #createGroup}, {@link #addPrincipal},
+ * {@link #grant(EntityId, ParleyPermission)} and their opposites) are protected: they are for a
+ * subclass that fills itself from its own files or database.
  * <ul>
  * <li>Logins: passwords only, stored as PBKDF2 hashes (never the password itself). A group
  * can't log in. An unknown user takes as long to refuse as a known one.</li>
@@ -160,16 +160,19 @@ public class BasicUserRegistry implements UserRegistry {
         this.unknownUserHash = makeHash("not a real password".toCharArray());
     }
 
-    // ---- Changes, for the application -------------------------------------------------
+    // ---- Changes, for a subclass that loads itself --------------------------------------
 
     /**
      * Adds a principal or a group.
      *
      * @throws IllegalArgumentException when the id was used before or the name is taken
      */
-    public void addPrincipal(ParleyPrincipal principal) {
+    protected void addPrincipal(ParleyPrincipal principal) {
         Objects.requireNonNull(principal, "principal");
         String key = nameKey(principal.getName());
+        if (UserRegistry.isSuperUser(principal) || key.equals(nameKey(SUPER_USER.getName()))) {
+            throw new IllegalArgumentException("The name " + principal.getName() + " is reserved for the super user");
+        }
         synchronized (lock) {
             if (usedIds.contains(principal.getId())) {
                 throw new IllegalArgumentException("The id " + principal.getId() + " has already been used");
@@ -190,7 +193,7 @@ public class BasicUserRegistry implements UserRegistry {
      *
      * @return true when it was there
      */
-    public boolean removePrincipal(EntityId id) {
+    protected boolean removePrincipal(EntityId id) {
         synchronized (lock) {
             ParleyPrincipal removed = principals.remove(id);
             if (removed == null) {
@@ -215,7 +218,7 @@ public class BasicUserRegistry implements UserRegistry {
      *
      * @throws IllegalArgumentException when either isn't in this registry or the group isn't a group
      */
-    public void addMember(EntityId groupId, EntityId memberId) {
+    protected void addMember(EntityId groupId, EntityId memberId) {
         synchronized (lock) {
             ParleyPrincipal group = principals.get(groupId);
             if (group == null || group.getKind() != UserRegistry.Kind.GROUP) {
@@ -234,7 +237,7 @@ public class BasicUserRegistry implements UserRegistry {
     }
 
     /** @return true when the member was directly in the group */
-    public boolean removeMember(EntityId groupId, EntityId memberId) {
+    protected boolean removeMember(EntityId groupId, EntityId memberId) {
         synchronized (lock) {
             Set<EntityId> groups = directGroups.get(memberId);
             return groups != null && groups.remove(groupId);
@@ -247,7 +250,7 @@ public class BasicUserRegistry implements UserRegistry {
      *
      * @throws IllegalArgumentException when there is no such principal, or it is a group
      */
-    public void setPassword(EntityId id, char[] password) {
+    protected void setPassword(EntityId id, char[] password) {
         PasswordHash hash = makeHash(password); // slow on purpose, so done outside the lock
         synchronized (lock) {
             ParleyPrincipal principal = principals.get(id);
@@ -259,7 +262,7 @@ public class BasicUserRegistry implements UserRegistry {
     }
 
     /** Removes a principal's password, so it can no longer log in with one. */
-    public void removePassword(EntityId id) {
+    protected void removePassword(EntityId id) {
         synchronized (lock) {
             passwords.remove(id);
         }
@@ -268,7 +271,7 @@ public class BasicUserRegistry implements UserRegistry {
     /**
      * Gives a holder a permission. The holder is a principal or group in this registry.
      */
-    public void grant(EntityId holderId, ParleyPermission permission) {
+    protected void grant(EntityId holderId, ParleyPermission permission) {
         Objects.requireNonNull(permission, "permission");
         synchronized (lock) {
             if (!isHolder(holderId)) {
@@ -284,7 +287,7 @@ public class BasicUserRegistry implements UserRegistry {
     }
 
     /** @return true when the holder had that grant */
-    public boolean revoke(EntityId holderId, ParleyPermission permission) {
+    protected boolean revoke(EntityId holderId, ParleyPermission permission) {
         synchronized (lock) {
             Set<ParleyPermission> held = grants.get(holderId);
             return held != null && held.remove(permission);
@@ -296,13 +299,12 @@ public class BasicUserRegistry implements UserRegistry {
     /**
      * A user with a new random id, no password (it can't log in until it has one), no groups and no
      * attributes, turned on. This and the methods below make a change without checking who is
-     * asking: they are for the application filling in the registry (the first administrator, a load
-     * from its own files or database). To change it on behalf of a principal use
-     * {@link #apply(ParleyPrincipal, PrincipalChanges)}.
+     * asking: they are for a subclass loading itself from its own files or database. To change the
+     * registry use {@link #apply(ParleyPrincipal, PrincipalChanges)}.
      *
      * @throws IllegalArgumentException when the name is empty or taken by a user or a group
      */
-    public ParleyPrincipal createUser(String name) {
+    protected ParleyPrincipal createUser(String name) {
         checkName(name);
         ParleyPrincipal user = BasicParleyPrincipal.user(EntityId.random(), name);
         addPrincipal(user);
@@ -310,7 +312,7 @@ public class BasicUserRegistry implements UserRegistry {
     }
 
     /** A group with a new random id. */
-    public ParleyPrincipal createGroup(String name) {
+    protected ParleyPrincipal createGroup(String name) {
         checkName(name);
         ParleyPrincipal group = BasicParleyPrincipal.group(EntityId.random(), name);
         addPrincipal(group);
@@ -318,19 +320,19 @@ public class BasicUserRegistry implements UserRegistry {
     }
 
     /** A domain with a new random id. */
-    public ParleyPrincipal createDomain(String name) {
+    protected ParleyPrincipal createDomain(String name) {
         checkName(name);
         ParleyPrincipal domain = BasicParleyPrincipal.domain(EntityId.random(), name);
         addPrincipal(domain);
         return domain;
     }
 
-    public boolean deletePrincipal(ParleyPrincipal principal) {
+    protected boolean deletePrincipal(ParleyPrincipal principal) {
         Objects.requireNonNull(principal, "principal");
         return removePrincipal(principal.getId());
     }
 
-    public ParleyPrincipal setAttribute(ParleyPrincipal principal, String name, String value) {
+    protected ParleyPrincipal setAttribute(ParleyPrincipal principal, String name, String value) {
         Objects.requireNonNull(principal, "principal");
         if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException("An attribute needs a name");
@@ -352,7 +354,7 @@ public class BasicUserRegistry implements UserRegistry {
         }
     }
 
-    public void setPassword(ParleyPrincipal user, char[] password) {
+    protected void setPassword(ParleyPrincipal user, char[] password) {
         Objects.requireNonNull(user, "user");
         if (password == null || password.length == 0) {
             throw new IllegalArgumentException("A password can't be empty");
@@ -360,7 +362,7 @@ public class BasicUserRegistry implements UserRegistry {
         setPassword(user.getId(), password);
     }
 
-    public boolean removePassword(ParleyPrincipal user) {
+    protected boolean removePassword(ParleyPrincipal user) {
         Objects.requireNonNull(user, "user");
         synchronized (lock) {
             storedUser(user);
@@ -368,7 +370,7 @@ public class BasicUserRegistry implements UserRegistry {
         }
     }
 
-    public void setEnabled(ParleyPrincipal user, boolean enabled) {
+    protected void setEnabled(ParleyPrincipal user, boolean enabled) {
         Objects.requireNonNull(user, "user");
         synchronized (lock) {
             storedUser(user);
@@ -409,7 +411,7 @@ public class BasicUserRegistry implements UserRegistry {
     }
 
     /** Groups nest here, so the member may be a group, as long as that makes no loop. */
-    public boolean addMember(ParleyPrincipal group, ParleyPrincipal member) {
+    protected boolean addMember(ParleyPrincipal group, ParleyPrincipal member) {
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(member, "member");
         synchronized (lock) {
@@ -440,7 +442,7 @@ public class BasicUserRegistry implements UserRegistry {
         }
     }
 
-    public boolean removeMember(ParleyPrincipal group, ParleyPrincipal member) {
+    protected boolean removeMember(ParleyPrincipal group, ParleyPrincipal member) {
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(member, "member");
         return removeMember(group.getId(), member.getId());
@@ -449,7 +451,7 @@ public class BasicUserRegistry implements UserRegistry {
     // ---- apply: all the steps or none --------------------------------------------------
 
     /**
-     * Whether the principal holds the authority to change something here: the permission
+     * Whether the principal holds the authority to change something here: it is the super user, or it has the permission
      * {@link StandardPermissions#ADMIN}, itself or through a group, about the server as a whole or
      * about a group of this registry. A user who is turned off, and one that isn't here, hold nothing.
      */
@@ -457,6 +459,9 @@ public class BasicUserRegistry implements UserRegistry {
     public boolean canModify(ParleyPrincipal principal) {
         if (principal == null) {
             return false;
+        }
+        if (UserRegistry.isSuperUser(principal)) {
+            return true;
         }
         synchronized (lock) {
             ParleyPrincipal stored = principals.get(principal.getId());
@@ -495,22 +500,10 @@ public class BasicUserRegistry implements UserRegistry {
         if (principal == null) {
             return false;
         }
-        return applySteps(principal, changes);
+        return applySteps(UserRegistry.isSuperUser(principal) ? null : principal, changes);
     }
 
-    /**
-     * Makes every change in the set without checking who is asking, for the application filling in
-     * the registry; the steps are made all together or none, as in
-     * {@link #apply(ParleyPrincipal, PrincipalChanges)}.
-     *
-     * @throws IllegalArgumentException when a step can't work; nothing was changed
-     */
-    public void apply(PrincipalChanges changes) {
-        Objects.requireNonNull(changes, "changes");
-        applySteps(null, changes);
-    }
-
-    /** @param asker who is asking, or null when nobody's authority is checked */
+    /** @param asker who is asking, or null for the super user, whose authority needs no check */
     private boolean applySteps(ParleyPrincipal asker, PrincipalChanges changes) {
         synchronized (lock) {
             Snapshot before = new Snapshot();

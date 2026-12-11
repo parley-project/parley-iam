@@ -30,6 +30,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
+import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
+
 /**
  * The one place the framework asks about users: who they are, what secrets they have,
  * what groups they are in and what permissions they hold. It is implemented by the
@@ -49,6 +51,28 @@ import java.util.Set;
  * manage.
  */
 public interface UserRegistry extends Closeable {
+
+    /**
+     * The application itself, as the principal that makes changes to a registry. A registry lets it
+     * make every change ({@link #canModify} and {@link #apply} accept it) and never returns it from a
+     * lookup or a login: it has no credential, and its name and id are reserved, so no user, group or
+     * domain can take them. It is recognised by its id, so it is trusted only inside the process that
+     * holds the registry.
+     *
+     * @since 2.0.0
+     */
+    ParleyPrincipal SUPER_USER = BasicParleyPrincipal.user(EntityId.of("parley:super-user"), "parley:super-user");
+
+    /**
+     * Is this principal the {@link #SUPER_USER}? It is when it has the super user's id.
+     *
+     * @param principal who, or null
+     * @return true for the super user
+     * @since 2.0.0
+     */
+    static boolean isSuperUser(ParleyPrincipal principal) {
+        return principal != null && SUPER_USER.getId().equals(principal.getId());
+    }
 
     /**
      * Setting naming the registry class a server or application uses when it was given none: a
