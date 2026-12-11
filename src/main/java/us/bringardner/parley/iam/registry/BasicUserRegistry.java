@@ -317,6 +317,14 @@ public class BasicUserRegistry implements UserRegistry {
         return group;
     }
 
+    /** A domain with a new random id. */
+    public ParleyPrincipal createDomain(String name) {
+        checkName(name);
+        ParleyPrincipal domain = BasicParleyPrincipal.domain(EntityId.random(), name);
+        addPrincipal(domain);
+        return domain;
+    }
+
     public boolean deletePrincipal(ParleyPrincipal principal) {
         Objects.requireNonNull(principal, "principal");
         return removePrincipal(principal.getId());
@@ -555,6 +563,9 @@ public class BasicUserRegistry implements UserRegistry {
                 return;
             case CREATE_GROUP:
                 createGroup(step.getName());
+                return;
+            case CREATE_DOMAIN:
+                createDomain(step.getName());
                 return;
             default:
                 break;

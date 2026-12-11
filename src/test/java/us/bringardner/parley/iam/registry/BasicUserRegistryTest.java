@@ -493,6 +493,38 @@ class BasicUserRegistryTest {
     }
 
     @Test
+    void aChangeSetCreatesAndDeletesADomain() throws Exception {
+        registry.apply(new PrincipalChanges().createDomain("Example.com").setAttribute("example.com", "owner", "tony"));
+
+        ParleyPrincipal domain = registry.findDomain("EXAMPLE.COM");
+        assertNotNull(domain);
+        assertEquals(UserRegistry.Kind.DOMAIN, domain.getKind());
+        assertEquals("Example.com", domain.getName(), "the name as it was written");
+        assertEquals(Set.of(domain), registry.findDomains());
+
+        assertThrows(IllegalArgumentException.class, () -> registry.apply(new PrincipalChanges().createDomain("example.com")),
+                "the name is taken");
+        assertThrows(IllegalArgumentException.class, () -> registry.apply(new PrincipalChanges().createDomain("sales")),
+                "the name of a group");
+        assertEquals(1, registry.findDomains().size(), "a refused change set changes nothing");
+
+        registry.apply(new PrincipalChanges().delete("example.com"));
+        assertNull(registry.findDomain("example.com"));
+        assertEquals(0, registry.findDomains().size());
+    }
+
+    @Test
+    void anAdministratorMayCreateADomainAndOtherUsersMayNot() throws Exception {
+        registry.grant(tony.getId(), new BasicParleyPermission(StandardPermissions.ADMIN, null));
+        ParleyPrincipal jose = registry.createUser("jose@bringardner.us");
+
+        assertFalse(registry.apply(jose, new PrincipalChanges().createDomain("example.com")));
+        assertEquals(0, registry.findDomains().size());
+        assertTrue(registry.apply(tony, new PrincipalChanges().createDomain("example.com")));
+        assertEquals(1, registry.findDomains().size());
+    }
+
+    @Test
     void usersAndGroupsKeepTheirKind() {
         assertEquals(UserRegistry.Kind.USER, tony.getKind());
         assertEquals(UserRegistry.Kind.GROUP, sales.getKind());

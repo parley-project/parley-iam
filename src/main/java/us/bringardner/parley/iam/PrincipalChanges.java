@@ -49,9 +49,10 @@ import java.util.Objects;
  * What each step does:
  * <ul>
  * <li>createUser: a user with no password (it can't log in until it has one), no groups and no
- * attributes, turned on. createGroup: a group with no members and no attributes. A name that is
- * empty, can't be stored or is taken by a user or a group can't work.</li>
- * <li>delete: a user or group with everything the registry keeps for it (a user's password and
+ * attributes, turned on. createGroup: a group with no members and no attributes. createDomain: a
+ * domain with no attributes (a domain has no password and holds no members). A name that is
+ * empty, can't be stored or is taken by a user, a group or a domain can't work.</li>
+ * <li>delete: a user, group or domain with everything the registry keeps for it (a user's password and
  * memberships, a group's members' memberships in it, its attributes and grants). What the
  * application keeps elsewhere (a mailbox, files it owns) is the application's to deal with.</li>
  * <li>setAttribute: set or, with a null value, remove one attribute. The application names its
@@ -76,7 +77,7 @@ public final class PrincipalChanges {
 
     /** What a step does. */
     public enum Action {
-        CREATE_USER, CREATE_GROUP, DELETE, SET_ATTRIBUTE, ADD_MEMBER, REMOVE_MEMBER,
+        CREATE_USER, CREATE_GROUP, CREATE_DOMAIN, DELETE, SET_ATTRIBUTE, ADD_MEMBER, REMOVE_MEMBER,
         SET_PASSWORD, REMOVE_PASSWORD, SET_ENABLED, GRANT, REVOKE
     }
 
@@ -194,7 +195,15 @@ public final class PrincipalChanges {
         return add(Action.CREATE_GROUP, name, null, null, null, true, null);
     }
 
-    /** Delete a user or group with everything the registry keeps for it. */
+    /**
+     * Make a domain with no attributes. A domain is a principal of its own kind; it has no
+     * password and holds no members.
+     */
+    public PrincipalChanges createDomain(String name) {
+        return add(Action.CREATE_DOMAIN, name, null, null, null, true, null);
+    }
+
+    /** Delete a user, group or domain with everything the registry keeps for it. */
     public PrincipalChanges delete(String name) {
         return add(Action.DELETE, name, null, null, null, true, null);
     }
