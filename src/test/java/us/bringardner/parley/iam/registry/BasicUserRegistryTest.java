@@ -478,6 +478,32 @@ class BasicUserRegistryTest {
     }
 
     @Test
+    void aDomainIsNotChangedIntoAUserOrHeldAsAnAdministrator() throws Exception {
+        BasicUserRegistry manager = registry;
+        ParleyPrincipal example = BasicParleyPrincipal.domain(EntityId.random(), "example.com");
+        manager.addPrincipal(example);
+
+        assertThrows(IllegalArgumentException.class, () -> manager.setPassword(example, "secret".toCharArray()),
+                "a domain has no password");
+        assertFalse(manager.canModify(example), "a domain is not a principal that makes changes");
+
+        ParleyPrincipal changed = manager.setAttribute(example, "owner", "tony");
+        assertEquals(UserRegistry.Kind.DOMAIN, changed.getKind(), "a changed domain is still a domain");
+        assertSame(changed, registry.findDomain("example.com"));
+    }
+
+    @Test
+    void usersAndGroupsKeepTheirKind() {
+        assertEquals(UserRegistry.Kind.USER, tony.getKind());
+        assertEquals(UserRegistry.Kind.GROUP, sales.getKind());
+        assertFalse(tony.isGroup());
+        assertTrue(sales.isGroup());
+        ParleyPrincipal changed = registry.setAttribute(sales, "gid", "100");
+        assertEquals(UserRegistry.Kind.GROUP, changed.getKind());
+        assertTrue(changed.isGroup());
+    }
+
+    @Test
     void aPrincipalIsNeverOfKindAny() {
         assertThrows(IllegalArgumentException.class,
                 () -> new BasicParleyPrincipal(EntityId.random(), "x", UserRegistry.Kind.ANY, null));

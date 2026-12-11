@@ -89,6 +89,13 @@ class WrappedRegistriesTest {
         assertNull(wrapped.findUser("sales"), "a group isn't a user");
         assertEquals(users.findGroups(tony), wrapped.findGroups(tony));
         assertEquals(users.findMembers(sales), wrapped.findMembers(sales));
+        ParleyPrincipal example = BasicParleyPrincipal.domain(EntityId.of("domain:example"), "example.com");
+        users.addPrincipal(example);
+        assertSame(example, wrapped.findDomain("example.com"));
+        assertNull(wrapped.findDomain("tony"), "a user isn't a domain");
+        assertNull(wrapped.findUser("example.com"), "a domain isn't a user");
+        assertEquals(users.findDomains(), wrapped.findDomains());
+        assertEquals(1, wrapped.findDomains().size());
         users.setAttribute(tony, "uid", "1000");
         assertEquals(1, wrapped.findByAttribute("uid", 1000).size());
         assertEquals(users.findByAttribute("uid", "1000"), wrapped.findByAttribute("uid", "1000"));
@@ -170,6 +177,8 @@ class WrappedRegistriesTest {
         assertThrows(UserRegistryUnavailableException.class, () -> down.findPrincipal(tony.getId()));
         assertThrows(UserRegistryUnavailableException.class, () -> down.findUser("tony"));
         assertThrows(UserRegistryUnavailableException.class, () -> down.findGroups(tony));
+        assertThrows(UserRegistryUnavailableException.class, () -> down.findDomain("example.com"));
+        assertThrows(UserRegistryUnavailableException.class, () -> down.findDomains());
         assertThrows(UserRegistryUnavailableException.class, () -> down.findByAttribute("uid", "1000"));
         assertThrows(UserRegistryUnavailableException.class, () -> down.findMembers(sales));
         assertThrows(UserRegistryUnavailableException.class, () -> down.findStoredCredential("tony", StoredCredentialType.PLAIN_TEXT));
