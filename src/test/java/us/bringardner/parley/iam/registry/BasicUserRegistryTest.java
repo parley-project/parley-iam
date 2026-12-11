@@ -812,6 +812,11 @@ class BasicUserRegistryTest {
         assertThrows(IllegalArgumentException.class,
                 () -> fresh.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createGroup("PARLEY:Super-User")));
         assertTrue(UserRegistry.isSuperUser(UserRegistry.SUPER_USER));
+        ParleyPrincipal lookalike = BasicParleyPrincipal.user(UserRegistry.SUPER_USER.getId(), UserRegistry.SUPER_USER.getName());
+        assertFalse(UserRegistry.isSuperUser(lookalike), "the same id and name make no super user");
+        assertFalse(fresh.canModify(lookalike));
+        assertFalse(fresh.apply(lookalike, new PrincipalChanges().createUser("mallory")));
+        assertThrows(IllegalArgumentException.class, () -> fresh.addPrincipal(lookalike));
         assertFalse(UserRegistry.isSuperUser(null));
     }
 }

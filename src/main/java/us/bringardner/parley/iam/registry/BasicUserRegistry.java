@@ -170,7 +170,8 @@ public class BasicUserRegistry implements UserRegistry {
     protected void addPrincipal(ParleyPrincipal principal) {
         Objects.requireNonNull(principal, "principal");
         String key = nameKey(principal.getName());
-        if (UserRegistry.isSuperUser(principal) || key.equals(nameKey(SUPER_USER.getName()))) {
+        if (UserRegistry.isSuperUser(principal) || SUPER_USER.getId().equals(principal.getId())
+                || key.equals(nameKey(SUPER_USER.getName()))) {
             throw new IllegalArgumentException("The name " + principal.getName() + " is reserved for the super user");
         }
         synchronized (lock) {

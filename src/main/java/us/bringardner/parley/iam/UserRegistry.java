@@ -56,22 +56,25 @@ public interface UserRegistry extends Closeable {
      * The application itself, as the principal that makes changes to a registry. A registry lets it
      * make every change ({@link #canModify} and {@link #apply} accept it) and never returns it from a
      * lookup or a login: it has no credential, and its name and id are reserved, so no user, group or
-     * domain can take them. It is recognised by its id, so it is trusted only inside the process that
-     * holds the registry.
+     * domain can take them. Its id is random, new each time the process starts, so it is never stored
+     * or sent anywhere that could be read back. It is recognised by this very object
+     * ({@link #isSuperUser}), never by its name or id, so no data can make a principal that counts as
+     * the super user: it is trusted only inside the process that holds the registry.
      *
      * @since 2.0.0
      */
-    ParleyPrincipal SUPER_USER = BasicParleyPrincipal.user(EntityId.of("parley:super-user"), "parley:super-user");
+    ParleyPrincipal SUPER_USER = BasicParleyPrincipal.user(EntityId.of(java.util.UUID.randomUUID().toString()), "parley:super-user");
 
     /**
-     * Is this principal the {@link #SUPER_USER}? It is when it has the super user's id.
+     * Is this principal the {@link #SUPER_USER}? It is only when it is that very object; a principal with the
+     * same name or id, however it was made, is not.
      *
      * @param principal who, or null
      * @return true for the super user
      * @since 2.0.0
      */
     static boolean isSuperUser(ParleyPrincipal principal) {
-        return principal != null && SUPER_USER.getId().equals(principal.getId());
+        return principal != null && principal == SUPER_USER;
     }
 
     /**
