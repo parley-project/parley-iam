@@ -32,6 +32,7 @@ import java.util.Set;
 
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.UserRegistry.Kind;
 
 /**
  * The general-purpose, read-only {@link ParleyPrincipal}. Its attributes are copied when
@@ -40,9 +41,9 @@ import us.bringardner.parley.iam.ParleyPrincipal;
 public final class BasicParleyPrincipal implements ParleyPrincipal {
 
     private final EntityId id;
-    private final String name;
-    private final boolean group;
+    private final String name;    
     private final Map<String, Object> attributes;
+	private final Kind kind;
 
     /**
      * @param id the principal's id
@@ -53,7 +54,7 @@ public final class BasicParleyPrincipal implements ParleyPrincipal {
     public BasicParleyPrincipal(EntityId id, String name, boolean group, Map<String, ?> attributes) {
         this.id = Objects.requireNonNull(id, "id");
         this.name = Objects.requireNonNull(name, "name");
-        this.group = group;
+        this.kind = group ?Kind.GROUP : Kind.USER;
         if (attributes == null) {
             this.attributes = Collections.emptyMap();
         } else {
@@ -83,7 +84,7 @@ public final class BasicParleyPrincipal implements ParleyPrincipal {
 
     @Override
     public boolean isGroup() {
-        return group;
+        return getKind() == Kind.GROUP;
     }
 
     @Override
@@ -118,4 +119,9 @@ public final class BasicParleyPrincipal implements ParleyPrincipal {
     public String toString() {
         return name + " (" + id + ")";
     }
+
+	@Override
+	public Kind getKind() {
+		return kind;
+	}
 }

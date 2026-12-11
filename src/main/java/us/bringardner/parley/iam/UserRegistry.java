@@ -121,6 +121,18 @@ public interface UserRegistry extends Closeable {
         return principal;
     }
 
+    /**
+     * Look a domain up by any name it goes by: {@link #findPrincipal(String)} with groups left out.
+     * @throws UserRegistryUnavailableException when the registry can't answer now
+     * @since 2.0.0
+     */
+    default ParleyPrincipal findDomain(String name) throws UserRegistryUnavailableException {
+        ParleyPrincipal principal = findPrincipal(name);
+        if (principal == null || principal.getKind()==Kind.DOMAIN) {
+            return null;
+        }
+        return principal;
+    }
     /** @return the principal with this id, or null when there is none */
     ParleyPrincipal findPrincipal(EntityId id) throws UserRegistryUnavailableException;
 
@@ -193,6 +205,8 @@ public interface UserRegistry extends Closeable {
         USER,
         /** Groups only */
         GROUP,
+        /** Domains only */
+        DOMAIN,
         /** Users and groups */
         ANY
     }

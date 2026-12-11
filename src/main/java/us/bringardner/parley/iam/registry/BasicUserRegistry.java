@@ -387,7 +387,7 @@ public class BasicUserRegistry implements UserRegistry {
         List<ParleyPrincipal> found = new ArrayList<ParleyPrincipal>();
         synchronized (lock) {
             for (ParleyPrincipal p : principals.values()) {
-                boolean wanted = kind == null || kind == Kind.ANY || (kind == Kind.GROUP) == p.isGroup();
+                boolean wanted = kind == null || kind == Kind.ANY || ((kind == Kind.GROUP) == p.isGroup());
                 if (wanted && nameKey(p.getName()).startsWith(start)) {
                     found.add(p);
                 }
