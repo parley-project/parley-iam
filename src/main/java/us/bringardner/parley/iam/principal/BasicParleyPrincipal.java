@@ -102,11 +102,6 @@ public final class BasicParleyPrincipal implements ParleyPrincipal {
     }
 
     @Override
-    public boolean isGroup() {
-        return getKind() == Kind.GROUP;
-    }
-
-    @Override
     public Object getAttribute(String attributeName) {
         return attributes.get(attributeName);
     }

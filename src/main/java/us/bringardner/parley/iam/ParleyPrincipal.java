@@ -53,11 +53,6 @@ public interface ParleyPrincipal extends Principal, Entity {
     @Override
     String getName();
 
-    /** @return true when this principal is a group; follows from {@link #getKind()} */
-    default boolean isGroup() {
-        return getKind() == UserRegistry.Kind.GROUP;
-    }
-
     /**
      * An attribute the implementation keeps for this principal (an FTP root, a maildrop).
      * The framework defines no attribute names: the code that uses an attribute names it.
