@@ -128,7 +128,7 @@ public interface UserRegistry extends Closeable {
      */
     default ParleyPrincipal findDomain(String name) throws UserRegistryUnavailableException {
         ParleyPrincipal principal = findPrincipal(name);
-        if (principal == null || principal.getKind()==Kind.DOMAIN) {
+        if (principal == null || principal.getKind()!=Kind.DOMAIN) {
             return null;
         }
         return principal;
