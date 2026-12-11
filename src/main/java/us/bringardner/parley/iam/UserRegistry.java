@@ -150,6 +150,10 @@ public interface UserRegistry extends Closeable {
         return Collections.emptySet();
     }
 
+    default Set<ParleyPrincipal> findDomains(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+        return Collections.emptySet();
+    }
+    
     /**
      * The group's direct members: the users and groups put in it, not the members of those
      * groups. The default is for a registry that has no groups.
