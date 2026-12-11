@@ -52,9 +52,23 @@ public final class BasicParleyPrincipal implements ParleyPrincipal {
      * @param attributes its attributes; null for none
      */
     public BasicParleyPrincipal(EntityId id, String name, boolean group, Map<String, ?> attributes) {
+        this(id, name, group ? Kind.GROUP : Kind.USER, attributes);
+    }
+
+    /**
+     * @param id the principal's id
+     * @param name the canonical name
+     * @param kind USER, GROUP or DOMAIN
+     * @param attributes the attributes, copied; may be null
+     * @throws IllegalArgumentException when the kind is ANY, which is only a filter
+     */
+    public BasicParleyPrincipal(EntityId id, String name, Kind kind, Map<String, ?> attributes) {
         this.id = Objects.requireNonNull(id, "id");
         this.name = Objects.requireNonNull(name, "name");
-        this.kind = group ?Kind.GROUP : Kind.USER;
+        if (Objects.requireNonNull(kind, "kind") == Kind.ANY) {
+            throw new IllegalArgumentException("A principal is a user, a group or a domain, not ANY");
+        }
+        this.kind = kind;
         if (attributes == null) {
             this.attributes = Collections.emptyMap();
         } else {
@@ -70,6 +84,11 @@ public final class BasicParleyPrincipal implements ParleyPrincipal {
     /** A group with no attributes. */
     public static BasicParleyPrincipal group(EntityId id, String name) {
         return new BasicParleyPrincipal(id, name, true, null);
+    }
+
+    /** A domain with no attributes. */
+    public static BasicParleyPrincipal domain(EntityId id, String name) {
+        return new BasicParleyPrincipal(id, name, Kind.DOMAIN, null);
     }
 
     @Override

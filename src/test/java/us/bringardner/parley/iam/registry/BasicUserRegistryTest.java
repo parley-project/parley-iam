@@ -441,6 +441,49 @@ class BasicUserRegistryTest {
     }
 
     @Test
+    void domainsAreFoundAsDomainsAndNeverAsUsers() throws Exception {
+        ParleyPrincipal example = BasicParleyPrincipal.domain(EntityId.random(), "example.com");
+        registry.addPrincipal(example);
+
+        assertEquals(UserRegistry.Kind.DOMAIN, example.getKind());
+        assertFalse(example.isGroup());
+        assertSame(example, registry.findDomain("EXAMPLE.com"), "case ignored");
+        assertNull(registry.findDomain("tony@bringardner.us"), "a user is not a domain");
+        assertNull(registry.findDomain("sales"), "a group is not a domain");
+        assertNull(registry.findUser("example.com"), "a domain is not a user");
+        assertSame(tony, registry.findUser("tony@bringardner.us"));
+        assertEquals(Set.of(example), registry.findDomains());
+    }
+
+    @Test
+    void domainsAreListedByKind() throws Exception {
+        ParleyPrincipal example = BasicParleyPrincipal.domain(EntityId.random(), "example.com");
+        registry.addPrincipal(example);
+        BasicUserRegistry manager = registry;
+
+        assertEquals(java.util.List.of("example.com"), names(manager.findPrincipals(null, UserRegistry.Kind.DOMAIN, 0)));
+        assertEquals(java.util.List.of("tony@bringardner.us"), names(manager.findPrincipals(null, UserRegistry.Kind.USER, 0)));
+        assertEquals(java.util.List.of("sales", "staff"), names(manager.findPrincipals(null, UserRegistry.Kind.GROUP, 0)));
+        assertEquals(4, manager.findPrincipals(null, UserRegistry.Kind.ANY, 0).size(), "ANY includes the domain");
+    }
+
+    @Test
+    void aDomainCannotLogInOrHoldAPassword() throws Exception {
+        ParleyPrincipal example = BasicParleyPrincipal.domain(EntityId.random(), "example.com");
+        registry.addPrincipal(example);
+
+        assertThrows(IllegalArgumentException.class, () -> registry.setPassword(example.getId(), "secret".toCharArray()));
+        assertEquals(AuthenticationResult.Status.REFUSED, login("example.com", "secret").getStatus());
+        assertEquals(0, registry.findGroups(example).size());
+    }
+
+    @Test
+    void aPrincipalIsNeverOfKindAny() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new BasicParleyPrincipal(EntityId.random(), "x", UserRegistry.Kind.ANY, null));
+    }
+
+    @Test
     void userChangesThatCantWorkAreRefused() throws Exception {
         final BasicUserRegistry manager = registry;
         final ParleyPrincipal stranger = BasicParleyPrincipal.user(EntityId.random(), "stranger");

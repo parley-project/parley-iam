@@ -102,6 +102,11 @@ public class UnavailableUserRegistry implements UserRegistry {
     }
 
     @Override
+    public Set<ParleyPrincipal> findDomains() throws UserRegistryUnavailableException {
+        throw new UserRegistryUnavailableException(reason);
+    }
+
+    @Override
     public Set<ParleyPrincipal> findMembers(ParleyPrincipal group) throws UserRegistryUnavailableException {
         throw new UserRegistryUnavailableException(reason);
     }

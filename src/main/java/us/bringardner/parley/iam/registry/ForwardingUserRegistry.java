@@ -106,6 +106,16 @@ public class ForwardingUserRegistry implements UserRegistry {
     }
 
     @Override
+    public ParleyPrincipal findDomain(String name) throws UserRegistryUnavailableException {
+        return delegate.findDomain(name);
+    }
+
+    @Override
+    public Set<ParleyPrincipal> findDomains() throws UserRegistryUnavailableException {
+        return delegate.findDomains();
+    }
+
+    @Override
     public ParleyPrincipal findPrincipal(EntityId id) throws UserRegistryUnavailableException {
         return delegate.findPrincipal(id);
     }

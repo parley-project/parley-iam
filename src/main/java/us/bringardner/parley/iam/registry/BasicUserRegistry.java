@@ -251,7 +251,7 @@ public class BasicUserRegistry implements UserRegistry {
         PasswordHash hash = makeHash(password); // slow on purpose, so done outside the lock
         synchronized (lock) {
             ParleyPrincipal principal = principals.get(id);
-            if (principal == null || principal.isGroup()) {
+            if (principal == null || principal.getKind() != Kind.USER) {
                 throw new IllegalArgumentException("No user with the id " + id);
             }
             passwords.put(id, hash);
@@ -338,7 +338,7 @@ public class BasicUserRegistry implements UserRegistry {
             } else {
                 attributes.put(name, value);
             }
-            ParleyPrincipal changed = new BasicParleyPrincipal(stored.getId(), stored.getName(), stored.isGroup(), attributes);
+            ParleyPrincipal changed = new BasicParleyPrincipal(stored.getId(), stored.getName(), stored.getKind(), attributes);
             principals.put(changed.getId(), changed);
             return changed;
         }
@@ -387,7 +387,7 @@ public class BasicUserRegistry implements UserRegistry {
         List<ParleyPrincipal> found = new ArrayList<ParleyPrincipal>();
         synchronized (lock) {
             for (ParleyPrincipal p : principals.values()) {
-                boolean wanted = kind == null || kind == Kind.ANY || ((kind == Kind.GROUP) == p.isGroup());
+                boolean wanted = kind == null || kind == Kind.ANY || p.getKind() == kind;
                 if (wanted && nameKey(p.getName()).startsWith(start)) {
                     found.add(p);
                 }
@@ -452,7 +452,7 @@ public class BasicUserRegistry implements UserRegistry {
         }
         synchronized (lock) {
             ParleyPrincipal stored = principals.get(principal.getId());
-            if (stored == null || stored.isGroup() || disabled.contains(stored.getId())) {
+            if (stored == null || stored.getKind() != Kind.USER || disabled.contains(stored.getId())) {
                 return false;
             }
             List<ParleyPrincipal> holders = new ArrayList<ParleyPrincipal>();
@@ -737,7 +737,7 @@ public class BasicUserRegistry implements UserRegistry {
                 }
             }
         }
-        boolean known = principal != null && stored != null && !principal.isGroup();
+        boolean known = principal != null && stored != null && principal.getKind() == Kind.USER;
         boolean turnedOff;
         synchronized (lock) {
             turnedOff = principal != null && disabled.contains(principal.getId());
@@ -801,6 +801,20 @@ public class BasicUserRegistry implements UserRegistry {
         synchronized (lock) {
             for (ParleyPrincipal p : principals.values()) {
                 if (p.hasAttribute(name, value) && !disabled.contains(p.getId())) {
+                    found.add(p);
+                }
+            }
+        }
+        return found;
+    }
+
+    /** Every domain added to this registry, in the order they were added. */
+    @Override
+    public Set<ParleyPrincipal> findDomains() {
+        Set<ParleyPrincipal> found = new LinkedHashSet<ParleyPrincipal>();
+        synchronized (lock) {
+            for (ParleyPrincipal p : principals.values()) {
+                if (p.getKind() == Kind.DOMAIN) {
                     found.add(p);
                 }
             }
@@ -932,8 +946,9 @@ public class BasicUserRegistry implements UserRegistry {
     /** @return the user as stored here; called holding the lock */
     private ParleyPrincipal storedUser(ParleyPrincipal user) {
         ParleyPrincipal stored = stored(user);
-        if (stored.isGroup()) {
-            throw new IllegalArgumentException(stored.getName() + " is a group, and a group doesn't log in");
+        if (stored.getKind() != Kind.USER) {
+            throw new IllegalArgumentException(stored.getName() + " is a " + stored.getKind().name().toLowerCase()
+                    + ", and only a user logs in");
         }
         return stored;
     }

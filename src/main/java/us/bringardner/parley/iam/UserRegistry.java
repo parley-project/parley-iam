@@ -103,26 +103,31 @@ public interface UserRegistry extends Closeable {
     ParleyPrincipal findPrincipal(String name) throws UserRegistryUnavailableException;
 
     /**
-     * Look a user up by any name it goes by: {@link #findPrincipal(String)} with groups left out.
-     * Ask this wherever the name must be a user's, such as a login, a mail recipient or the owner
-     * of a mail store, so a group's name is never taken for a user's. The default asks
-     * {@code findPrincipal} and drops a group; a registry may answer it more directly.
+     * Look a user up by any name it goes by: {@link #findPrincipal(String)} with groups and
+     * domains left out. Ask this wherever the name must be a user's, such as a login, a mail
+     * recipient or the owner of a mail store, so a group's or a domain's name is never taken for
+     * a user's. The default asks {@code findPrincipal} and drops anything that is not a user; a
+     * registry may answer it more directly.
      *
      * @return the user, carrying its canonical name, or null when there is none or the name is a
-     *         group's
+     *         group's or a domain's
      * @throws UserRegistryUnavailableException when the registry can't answer now
      * @since 2.0.0
      */
     default ParleyPrincipal findUser(String name) throws UserRegistryUnavailableException {
         ParleyPrincipal principal = findPrincipal(name);
-        if (principal == null || principal.isGroup()) {
+        if (principal == null || principal.getKind() != Kind.USER) {
             return null;
         }
         return principal;
     }
 
     /**
-     * Look a domain up by any name it goes by: {@link #findPrincipal(String)} with groups left out.
+     * Look a domain up by any name it goes by: {@link #findPrincipal(String)} with users and
+     * groups left out.
+     *
+     * @return the domain, carrying its canonical name, or null when there is none or the name is
+     *         a user's or a group's
      * @throws UserRegistryUnavailableException when the registry can't answer now
      * @since 2.0.0
      */
@@ -133,6 +138,7 @@ public interface UserRegistry extends Closeable {
         }
         return principal;
     }
+
     /** @return the principal with this id, or null when there is none */
     ParleyPrincipal findPrincipal(EntityId id) throws UserRegistryUnavailableException;
 
@@ -150,10 +156,17 @@ public interface UserRegistry extends Closeable {
         return Collections.emptySet();
     }
 
+    /**
+     * Every domain of this registry. The default is for a registry that has no domains.
+     *
+     * @return the domains; empty when there are none; never null
+     * @throws UserRegistryUnavailableException when the registry can't answer now
+     * @since 2.0.0
+     */
     default Set<ParleyPrincipal> findDomains() throws UserRegistryUnavailableException {
         return Collections.emptySet();
     }
-    
+
     /**
      * The group's direct members: the users and groups put in it, not the members of those
      * groups. The default is for a registry that has no groups.
@@ -203,7 +216,7 @@ public interface UserRegistry extends Closeable {
 
     // ---- For managing: reads that also see users that are turned off -------------------
 
-    /** Which principals {@link #findPrincipals} lists. */
+    /** What a principal is, and which principals {@link #findPrincipals} lists. */
     enum Kind {
         /** Users only */
         USER,
@@ -211,7 +224,7 @@ public interface UserRegistry extends Closeable {
         GROUP,
         /** Domains only */
         DOMAIN,
-        /** Users and groups */
+        /** Users, groups and domains; a filter only, never the kind of a principal */
         ANY
     }
 
