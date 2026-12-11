@@ -250,12 +250,12 @@ public interface UserRegistry extends Closeable {
      * can't turn a user off: a principal it finds is on.
      *
      * @param user a user of this registry
-     * @return false when the user is turned off; true for a group
+     * @return false when the user is turned off; true for a group or a domain, which have no on and off
      * @throws UserRegistryUnavailableException when the store can't be read now
      * @since 2.0.0
      */
     default boolean isEnabled(ParleyPrincipal user) throws UserRegistryUnavailableException {
-        return user != null && (user.isGroup() || findPrincipal(user.getId()) != null);
+        return user != null && (user.getKind() != Kind.USER || findPrincipal(user.getId()) != null);
     }
 
     /**

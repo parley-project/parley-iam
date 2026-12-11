@@ -210,7 +210,7 @@ class BasicUserRegistryTest {
     void groupsAreManagedThroughTheRegistry() throws Exception {
         BasicUserRegistry groups = registry;
         ParleyPrincipal support = groups.createGroup("support");
-        assertTrue(support.isGroup());
+        assertEquals(UserRegistry.Kind.GROUP, support.getKind());
         assertSame(support, registry.findPrincipal("Support"));
         assertEquals(0, registry.findMembers(support).size(), "a new group is empty");
 
@@ -355,7 +355,7 @@ class BasicUserRegistryTest {
     void usersAreManagedLikeGroups() throws Exception {
         BasicUserRegistry manager = registry;
         ParleyPrincipal jose = manager.createUser("jose@bringardner.us");
-        assertFalse(jose.isGroup());
+        assertEquals(UserRegistry.Kind.USER, jose.getKind());
         assertEquals(AuthenticationResult.Status.REFUSED, login("jose@bringardner.us", "pw").getStatus(), "no password yet");
 
         manager.setPassword(jose, "pw".toCharArray());
@@ -446,7 +446,6 @@ class BasicUserRegistryTest {
         registry.addPrincipal(example);
 
         assertEquals(UserRegistry.Kind.DOMAIN, example.getKind());
-        assertFalse(example.isGroup());
         assertSame(example, registry.findDomain("EXAMPLE.com"), "case ignored");
         assertNull(registry.findDomain("tony@bringardner.us"), "a user is not a domain");
         assertNull(registry.findDomain("sales"), "a group is not a domain");
@@ -528,11 +527,8 @@ class BasicUserRegistryTest {
     void usersAndGroupsKeepTheirKind() {
         assertEquals(UserRegistry.Kind.USER, tony.getKind());
         assertEquals(UserRegistry.Kind.GROUP, sales.getKind());
-        assertFalse(tony.isGroup());
-        assertTrue(sales.isGroup());
         ParleyPrincipal changed = registry.setAttribute(sales, "gid", "100");
         assertEquals(UserRegistry.Kind.GROUP, changed.getKind());
-        assertTrue(changed.isGroup());
     }
 
     @Test

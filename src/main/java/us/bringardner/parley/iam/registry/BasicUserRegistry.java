@@ -218,7 +218,7 @@ public class BasicUserRegistry implements UserRegistry {
     public void addMember(EntityId groupId, EntityId memberId) {
         synchronized (lock) {
             ParleyPrincipal group = principals.get(groupId);
-            if (group == null || !group.isGroup()) {
+            if (group == null || group.getKind() != UserRegistry.Kind.GROUP) {
                 throw new IllegalArgumentException("No group with the id " + groupId);
             }
             if (!principals.containsKey(memberId)) {
@@ -414,7 +414,7 @@ public class BasicUserRegistry implements UserRegistry {
         Objects.requireNonNull(member, "member");
         synchronized (lock) {
             ParleyPrincipal storedGroup = principals.get(group.getId());
-            if (storedGroup == null || !storedGroup.isGroup()) {
+            if (storedGroup == null || storedGroup.getKind() != UserRegistry.Kind.GROUP) {
                 throw new IllegalArgumentException("No group " + group.getName() + " in this registry");
             }
             if (!principals.containsKey(member.getId())) {
@@ -473,7 +473,7 @@ public class BasicUserRegistry implements UserRegistry {
                     }
                     EntityId about = permission.getResourceId();
                     ParleyPrincipal resource = about == null ? null : principals.get(about);
-                    if (about == null || (resource != null && resource.isGroup())) {
+                    if (about == null || (resource != null && resource.getKind() == UserRegistry.Kind.GROUP)) {
                         return true;
                     }
                 }
@@ -541,7 +541,7 @@ public class BasicUserRegistry implements UserRegistry {
         if (action == PrincipalChanges.Action.ADD_MEMBER || action == PrincipalChanges.Action.REMOVE_MEMBER
                 || action == PrincipalChanges.Action.SET_ATTRIBUTE) {
             ParleyPrincipal target = byName(step.getName());
-            if (target != null && target.isGroup()) {
+            if (target != null && target.getKind() == UserRegistry.Kind.GROUP) {
                 scope = target.getId();
             }
         }
