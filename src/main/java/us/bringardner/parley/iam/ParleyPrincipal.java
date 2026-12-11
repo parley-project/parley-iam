@@ -40,14 +40,11 @@ import java.util.Set;
 public interface ParleyPrincipal extends Principal, Entity {
 
     /**
-     * What this principal is: a user, a group or a domain. The default is for an implementation
-     * that knows only {@link #isGroup()}.
+     * What this principal is: a user, a group or a domain.
      *
      * @return USER, GROUP or DOMAIN; never ANY
      */
-    default UserRegistry.Kind getKind() {
-        return isGroup() ? UserRegistry.Kind.GROUP : UserRegistry.Kind.USER;
-    }
+    UserRegistry.Kind getKind();
 
     /**
      * The one canonical name, decided by the registry. Used for logging in and display;
@@ -56,8 +53,10 @@ public interface ParleyPrincipal extends Principal, Entity {
     @Override
     String getName();
 
-    /** @return true when this principal is a group */
-    boolean isGroup();
+    /** @return true when this principal is a group; follows from {@link #getKind()} */
+    default boolean isGroup() {
+        return getKind() == UserRegistry.Kind.GROUP;
+    }
 
     /**
      * An attribute the implementation keeps for this principal (an FTP root, a maildrop).
