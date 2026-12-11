@@ -150,7 +150,7 @@ public interface UserRegistry extends Closeable {
         return Collections.emptySet();
     }
 
-    default Set<ParleyPrincipal> findDomains(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+    default Set<ParleyPrincipal> findDomains() throws UserRegistryUnavailableException {
         return Collections.emptySet();
     }
     
