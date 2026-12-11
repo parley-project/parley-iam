@@ -104,6 +104,22 @@ class WrappedRegistriesTest {
     }
 
     @Test
+    void refreshDoesNothingUnlessARegistryReadsAgain() throws Exception {
+        assertFalse(users.refresh(), "the default: always current");
+        assertFalse(new ForwardingUserRegistry(users).refresh());
+        AtomicInteger asked = new AtomicInteger();
+        UserRegistry rereads = new ForwardingUserRegistry(users) {
+            @Override
+            public boolean refresh() {
+                asked.incrementAndGet();
+                return true;
+            }
+        };
+        assertTrue(new ForwardingUserRegistry(rereads).refresh(), "the wrapper asks what it wraps");
+        assertEquals(1, asked.get());
+    }
+
+    @Test
     void forwardingPassesTheChangesOn() throws Exception {
         UserRegistry wrapped = new ForwardingUserRegistry(users);
         assertEquals(users.canModify(tony), wrapped.canModify(tony));

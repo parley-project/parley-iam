@@ -157,6 +157,19 @@ public interface UserRegistry extends Closeable {
     }
 
     /**
+     * Read what the registry keeps again now, if it changed, without waiting for the registry's own
+     * interval. For an application that just learned of, or made, a change and is about to read it.
+     * The default is for a registry that is always current: it does nothing and returns false.
+     *
+     * @return true if anything was read again
+     * @throws UserRegistryUnavailableException when the registry can't answer now
+     * @since 2.0.0
+     */
+    default boolean refresh() throws UserRegistryUnavailableException {
+        return false;
+    }
+
+    /**
      * Every domain of this registry. The default is for a registry that has no domains.
      *
      * @return the domains; empty when there are none; never null

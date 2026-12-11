@@ -111,6 +111,11 @@ public class ForwardingUserRegistry implements UserRegistry {
     }
 
     @Override
+    public boolean refresh() throws UserRegistryUnavailableException {
+        return delegate.refresh();
+    }
+
+    @Override
     public Set<ParleyPrincipal> findDomains() throws UserRegistryUnavailableException {
         return delegate.findDomains();
     }
